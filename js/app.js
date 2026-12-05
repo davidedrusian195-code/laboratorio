@@ -65,9 +65,10 @@ function help(o) {
 }
 
 // --- navigazione ---
-let backHandler = null, current = null;
+let backHandler = null, current = null, updateReady = false;
 function setTitle(t) { $('brandText').textContent = t || 'Laboratorio'; }
 function goHome() {
+  if (updateReady) { location.reload(); return; }
   closeSheet(); backHandler = null; current = null;
   const c = $('course'); c.hidden = true; c.replaceChildren();
   $('home').hidden = false; $('back').hidden = true; setTitle(); setAccent('#e8251a', '#fff');
@@ -197,5 +198,15 @@ if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $(
 
 // Offline: service worker (solo dove permesso, es. GitHub Pages)
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  // Quando arriva una versione nuova dell'app, ricarica una volta da sola (se non sei a metà di un esercizio)
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    if (!current) location.reload(); else { updateReady = true; toast('Nuova versione pronta: si attiva tornando alla home'); }
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
 }
