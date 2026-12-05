@@ -7,11 +7,19 @@ const COURSES = {
   chess:   { title: 'Scacchi',       accent: '#3a6fd8', accentInk: '#fff' },
 };
 
-// --- salvataggio locale (sul telefono) ---
+import { sync } from './sync.js';
+
+// --- salvataggio locale (sul telefono), sincronizzato tra dispositivi se collegato ---
 const store = {
   get(key, def) { try { const v = localStorage.getItem('lab:' + key); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
-  set(key, val) { try { localStorage.setItem('lab:' + key, JSON.stringify(val)); } catch (e) {} },
-  del(key) { try { localStorage.removeItem('lab:' + key); } catch (e) {} },
+  set(key, val) {
+    try {
+      const k = 'lab:' + key, s = JSON.stringify(val);
+      if (localStorage.getItem(k) === s) return;
+      localStorage.setItem(k, s); sync.touch(k);
+    } catch (e) {}
+  },
+  del(key) { try { const k = 'lab:' + key; if (localStorage.getItem(k) == null) return; localStorage.removeItem(k); sync.touch(k); } catch (e) {} },
 };
 
 // --- connessione ---
@@ -74,9 +82,11 @@ const api = {
   scrollTop() { scrollTo(0, 0); },
 };
 async function openCourse(id) {
-  const info = COURSES[id]; current = id;
+  const info = COURSES[id]; current = id; closeSheet();
   $('home').hidden = true; $('back').hidden = false; setTitle(info.title); setAccent(info.accent, info.accentInk);
   const root = $('course'); root.hidden = false; root.replaceChildren(el('p', { class: 'muted' }, 'Carico…'));
+  // Prima di aprire un corso aspetta (al massimo 4 s) la sincronizzazione in corso, per partire dai dati più recenti.
+  if (pendingSync) await Promise.race([pendingSync, new Promise(r => setTimeout(r, 4000))]);
   try {
     const mod = await import('./' + id + '.js');
     root.replaceChildren(); backHandler = null;
@@ -101,6 +111,86 @@ async function paintProgress() {
   }
 }
 paintProgress();
+
+// --- sincronizzazione tra dispositivi ---
+let pendingSync = null;
+function doSync() {
+  if (!sync.configured()) return null;
+  pendingSync = sync.run().finally(() => { pendingSync = null; });
+  return pendingSync;
+}
+function toast(text) {
+  document.querySelector('.toast')?.remove();
+  const t = el('div', { class: 'toast', role: 'status' }, text); document.body.append(t);
+  setTimeout(() => t.remove(), 3500);
+}
+sync.onRemote = () => {
+  toast('Progressi aggiornati dagli altri dispositivi');
+  if (current) openCourse(current); else paintProgress();
+};
+function fmtTime(ms) { const d = new Date(ms); return d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + (d.toDateString() === new Date().toDateString() ? '' : ' del ' + d.toLocaleDateString('it-IT')); }
+function paintSync(s = sync.state()) {
+  const t = $('syncText'), b = $('syncBtn');
+  if (!sync.configured()) { t.textContent = 'Progressi solo su questo dispositivo.'; b.textContent = 'Sincronizza iPhone e iPad'; return; }
+  b.textContent = 'Impostazioni';
+  const last = s.at || sync.lastAt();
+  t.textContent = s.status === 'syncing' ? 'Sincronizzo…'
+    : s.status === 'error' ? 'Non sincronizzato: ' + s.error
+    : s.status === 'offline' || !online() ? 'Offline: sincronizzo quando torni online.'
+    : last ? 'Sincronizzato alle ' + fmtTime(last) + '.' : 'Collegato.';
+}
+sync.onChange(paintSync);
+function syncSheet() {
+  closeSheet();
+  const msg = el('p', { class: 'msg' });
+  let body;
+  if (sync.configured()) {
+    body = [
+      el('p', {}, 'Questo dispositivo è collegato. I progressi si allineano da soli ogni volta che apri l\'app online e qualche secondo dopo ogni modifica.'),
+      el('div', { class: 'row' },
+        el('button', { class: 'btn accent', type: 'button', onclick: async () => { msg.className = 'msg'; msg.textContent = 'Sincronizzo…'; await doSync(); const s = sync.state(); msg.className = 'msg ' + (s.status === 'error' ? 'no' : 'ok'); msg.textContent = s.status === 'error' ? s.error : 'Fatto.'; } }, 'Sincronizza ora'),
+        el('button', { class: 'ghost', type: 'button', onclick: () => { sync.disconnect(); closeSheet(); paintSync(); } }, 'Scollega questo dispositivo')),
+      msg,
+    ];
+  } else {
+    const input = el('input', { class: 'field', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'github_pat_…', 'aria-label': 'Chiave GitHub' });
+    const go = el('button', { class: 'btn accent block', type: 'button' }, 'Collega');
+    go.onclick = async () => {
+      if (!online()) { msg.className = 'msg no'; msg.textContent = 'Serve internet per collegare.'; return; }
+      go.disabled = true; msg.className = 'msg'; msg.textContent = 'Collego…';
+      try {
+        const r = await sync.connect(input.value);
+        input.value = '';
+        msg.className = 'msg ok';
+        msg.textContent = r.existing ? 'Collegato: ho scaricato i progressi degli altri dispositivi.' : 'Collegato: i progressi di questo dispositivo sono salvati online.';
+        paintProgress(); paintSync();
+        setTimeout(closeSheet, 1800);
+      } catch (e) { msg.className = 'msg no'; msg.textContent = e.message || String(e); go.disabled = false; }
+    };
+    body = [
+      el('p', {}, 'Per avere gli stessi progressi su iPhone e iPad, l\'app li salva in un file privato sul tuo account GitHub. Serve una chiave, da creare una volta sola e incollare su ogni dispositivo.'),
+      el('ol', { class: 'help-steps small' },
+        el('li', {}, 'Apri ', el('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener' }, 'questa pagina di GitHub'), ' (fine-grained token).'),
+        el('li', {}, 'Nome: Laboratorio. Scadenza: la più lunga possibile.'),
+        el('li', {}, 'In "Permissions" → Account permissions → Gists → Read and write. Nient\'altro.'),
+        el('li', {}, 'Generate token, copia la chiave e salvala nel tuo gestore di password.'),
+        el('li', {}, 'Incollala qui sotto. Sull\'altro dispositivo rifai solo quest\'ultimo passo.')),
+      input, el('div', { style: 'height:10px' }), go, msg,
+      el('p', { class: 'small muted', style: 'margin-top:10px' }, 'La chiave resta solo su questo dispositivo e può toccare soltanto i tuoi Gist. Al primo collegamento di un dispositivo, se online ci sono già progressi, vincono quelli.'),
+    ];
+  }
+  const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Sincronizzazione' },
+    el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:8px' }, el('h3', {}, 'Sincronizzazione'), el('button', { class: 'ghost sm', type: 'button', onclick: closeSheet }, 'Chiudi')),
+    ...body);
+  document.body.append(el('div', { class: 'sheet-bg', onclick: closeSheet }), sheet);
+  sheetBack = closeSheet;
+}
+$('syncBtn').addEventListener('click', syncSheet);
+paintSync();
+doSync();
+addEventListener('online', () => { doSync(); paintSync(); });
+addEventListener('offline', () => paintSync());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') doSync(); });
 
 // Nascondi il suggerimento se già installata come app
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('installNote').hidden = true;

@@ -73,3 +73,6 @@ pre{overflow-x:auto}
 .sheet{position:fixed;inset:auto 0 0 0;z-index:20;max-height:85vh;overflow:auto;background:var(--bg);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:16px max(4vw,16px) calc(env(safe-area-inset-bottom) + 20px);box-shadow:0 -10px 40px #0005}
 .sheet-bg{position:fixed;inset:0;z-index:19;background:#0006}
 .help-steps{margin:8px 0;padding-left:22px}.help-steps li{margin-bottom:6px}
+.syncrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding:10px 12px}
+.syncrow .ghost{min-height:44px}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);z-index:30;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;box-shadow:0 6px 24px #0004}
