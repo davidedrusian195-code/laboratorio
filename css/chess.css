@@ -1,0 +1,82 @@
+/* Corso di scacchi — accento blu #3a6fd8. Scacchiera sobria, leggibile in chiaro e scuro. */
+.chess{--cb-l:#dfe4e8;--cb-d:#8ea4b2;--cb-hl:#3a6fd8;--cb-coord-l:#5f7684;--cb-coord-d:#eef2f4}
+@media (prefers-color-scheme:dark){.chess{--cb-l:#c6ced4;--cb-d:#6f8796;--cb-coord-l:#4d6372;--cb-coord-d:#e3e9ed}}
+:root[data-theme=light] .chess{--cb-l:#dfe4e8;--cb-d:#8ea4b2}
+:root[data-theme=dark] .chess{--cb-l:#c6ced4;--cb-d:#6f8796}
+
+/* scacchiera */
+.cb{position:relative;width:100%;max-width:min(520px,calc(100vh - 230px));min-width:280px;margin:0 auto;aspect-ratio:1;touch-action:manipulation;user-select:none;-webkit-user-select:none;border-radius:6px;overflow:hidden;box-shadow:0 1px 0 var(--line)}
+.cb-grid{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;height:100%}
+.cb-sq{position:relative;background:var(--cb-l)}
+.cb-sq.d{background:var(--cb-d)}
+.cb-sq.last::before{content:"";position:absolute;inset:0;background:rgba(58,111,216,.32)}
+.cb-sq.sel::before{content:"";position:absolute;inset:0;background:rgba(58,111,216,.55)}
+.cb-sq.check{background-image:radial-gradient(circle,rgba(230,30,20,.95) 0,rgba(230,30,20,.55) 35%,rgba(230,30,20,0) 70%)}
+.cb-sq.dest::after{content:"";position:absolute;left:36%;top:36%;width:28%;height:28%;border-radius:50%;background:rgba(15,35,80,.42);pointer-events:none}
+.cb-sq.cap::after{content:"";position:absolute;inset:3%;border-radius:50%;border:5px solid rgba(15,35,80,.42);pointer-events:none}
+.cb-sq.good::before{content:"";position:absolute;inset:0;background:rgba(20,160,80,.42)}
+.cb-sq.bad::before{content:"";position:absolute;inset:0;background:rgba(220,40,30,.42)}
+.cb-sq.hint::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 4px #3a6fd8}
+.cb-p{position:absolute;inset:0;z-index:2;background-size:100% 100%;background-repeat:no-repeat;pointer-events:none}
+.cb-p.drag{z-index:10;filter:drop-shadow(0 6px 6px #0006)}
+.cb-f,.cb-r{position:absolute;z-index:3;font:600 10px/1 var(--sans);pointer-events:none}
+.cb-f{right:3px;bottom:2px}.cb-r{left:3px;top:3px}
+.cb-sq.l .cb-f,.cb-sq.l .cb-r{color:var(--cb-coord-l)}
+.cb-sq.d .cb-f,.cb-sq.d .cb-r{color:var(--cb-coord-d)}
+.cb-arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+.cb-arrow{stroke:rgba(58,111,216,.85);stroke-width:.17;stroke-linecap:round}
+.cb-arrow.alt{stroke:rgba(20,150,70,.85)}
+.cb-arrow.bad{stroke:rgba(220,40,30,.8)}
+.cb-ah{fill:rgba(58,111,216,.95)}
+.cb-promo{position:absolute;z-index:12;width:12.5%;display:grid;grid-template-rows:repeat(5,auto);background:var(--bg);box-shadow:0 4px 18px #0007;border-radius:4px}
+.cb-promo.up{display:flex;flex-direction:column-reverse}
+.cb-promo button{aspect-ratio:1;width:100%;border:0;background:var(--panel) center/90% no-repeat;padding:0}
+.cb-promo button:active{background-color:var(--panel2)}
+.cb-promo .x{aspect-ratio:auto;min-height:28px;font-size:18px;background:var(--panel2);color:var(--ink)}
+
+/* layout del corso */
+.chess .sec{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:12px 14px;text-align:left;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;background:var(--panel);min-height:64px}
+.chess .sec .g{width:52px;height:52px;border-radius:10px;background:var(--term) center/80% no-repeat}
+.chess .sec .t{font-weight:700;font-size:17px;display:block}
+.chess .sec .d{display:block;font-size:14px;color:var(--mute)}
+.chess .sec .s{font:600 13px var(--mono);color:var(--mute);white-space:nowrap}
+.chess .today{border-left:4px solid var(--accent)}
+.chess .today ol{margin:6px 0 10px;padding-left:22px}
+.chess .today li{margin:4px 0}
+.chess .today li.ok{color:var(--ok)}
+.chess .status{display:flex;align-items:center;gap:8px;min-height:28px;margin:10px 0 6px;font-weight:600}
+.chess .status .turn{width:14px;height:14px;border-radius:50%;border:1px solid var(--mute);flex:none}
+.chess .status .turn.w{background:#fff}.chess .status .turn.b{background:#111}
+.chess .tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+.chess .tools .ghost{padding:0 4px;font-size:14px}
+.chess .tools3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.chess .theory{font-size:15px}
+.chess .theory p{margin:0 0 8px}
+.chess .theory ul{margin:4px 0 8px;padding-left:20px}
+.chess .feedback{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
+.chess .feedback.ok{border-color:var(--ok)}
+.chess .feedback.no{border-color:var(--no)}
+.chess .feedback b.ok{color:var(--ok)}.chess .feedback b.no{color:var(--no)}
+.chess .moves{font:14px/1.7 var(--mono);display:flex;flex-wrap:wrap;gap:2px 6px;margin:8px 0;max-height:7.5em;overflow:auto}
+.chess .moves button{border:0;background:none;padding:2px 4px;border-radius:4px;font:inherit;color:var(--ink);min-height:30px}
+.chess .moves button[aria-current=true]{background:var(--accent);color:var(--accent-ink)}
+.chess .moves .no1{color:var(--mute)}
+.chess .moves .q1{color:#d9a400}.chess .moves .q2{color:#e07000}.chess .moves .q3{color:var(--no)}
+.chess .graph{width:100%;height:84px;display:block;border-radius:8px;background:var(--panel);border:1px solid var(--line);touch-action:manipulation}
+.chess .choice{display:grid;gap:8px;margin:10px 0}
+.chess .choice .ghost{justify-content:flex-start;font:600 16px var(--mono)}
+.chess .choice .ghost.ok{border-color:var(--ok);color:var(--ok)}
+.chess .choice .ghost.no{border-color:var(--no);color:var(--no)}
+.chess .seg{display:flex;gap:6px;flex-wrap:wrap}
+.chess .seg button{min-height:44px;flex:1;border:1px solid var(--line);border-radius:8px;background:none;font-weight:600;color:var(--mute)}
+.chess .seg button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chess input[type=range]{width:100%;min-height:44px;accent-color:var(--accent)}
+.chess .clock{display:flex;justify-content:space-between;font:600 15px var(--mono);margin:4px 0}
+.chess .clock span{padding:2px 8px;border-radius:6px;background:var(--panel)}
+.chess .clock span.on{background:var(--accent);color:var(--accent-ink)}
+.chess .dlg{margin:10px 0;padding:12px;border:1px solid var(--accent);border-radius:10px;background:var(--panel)}
+.chess .tag{display:inline-block;font:600 12px var(--mono);padding:1px 6px;border-radius:4px;background:var(--panel2);color:var(--mute);margin-left:6px}
+.chess .pv{font:14px var(--mono);overflow-wrap:anywhere}
+.chess .progress{height:4px;margin:8px 0}
+.chess .credits{font-size:14px}
+@media (max-width:380px){.chess .tools .ghost{font-size:13px}}

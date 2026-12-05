@@ -1,0 +1,54 @@
+/* Corso Cybersecurity — stile coerente col kit (accento rosso), ottimizzato per 360px. */
+.reco{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;background:var(--panel);padding:10px 12px}
+
+/* schermata percorsi */
+.cy-path{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;background:var(--panel);color:inherit}
+.cy-ic{width:52px;height:52px;border-radius:10px;display:grid;place-items:center;background:var(--term);color:#fff;font:700 20px var(--mono)}
+.cy-pt{font-weight:700;display:block}
+.cy-path small{display:block;color:var(--mute);font-size:13px;margin:2px 0 7px}
+.cy-path .bar{margin:0 0 4px}
+.cy-go{align-self:center;color:var(--accent);font-weight:700;white-space:nowrap}
+
+.cy-group{list-style:none;font:600 13px var(--mono);color:var(--accent);margin:12px 0 2px;padding:0}
+.cy-title{margin-top:2px}
+.cy-warn{border:1px solid var(--no);border-radius:8px;background:color-mix(in srgb,var(--no) 10%,transparent);padding:8px 10px;color:var(--ink)}
+.cy-site{border:1px dashed var(--line);border-radius:8px;padding:6px 10px;color:var(--mute)}
+.cy-site b{color:var(--ink)}
+
+/* terminale */
+.cy-term{background:var(--term);border-radius:12px;overflow:hidden;font:14px/1.45 var(--mono);margin-top:4px}
+.cy-out{height:min(46vh,420px);overflow:auto;padding:12px 14px;white-space:pre-wrap;word-break:break-word;margin:0;color:var(--tink);font:inherit}
+.cy-out .c{color:#8d979f}.cy-out .er{color:#ff8a80}.cy-out .hi{color:#fff;font-weight:600}
+.cy-line{display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid #2a3137}
+.cy-prompt{color:#ff6b5f;white-space:nowrap;flex:none;max-width:52%;overflow:hidden;text-overflow:ellipsis}
+.cy-cmd{flex:1;min-width:0;background:transparent;border:0;color:#fff;font:16px var(--mono);padding:8px 0;outline:none}
+.cy-line:focus-within{box-shadow:inset 0 0 0 2px #ff6b5f55}
+.cy-keys{display:flex;gap:6px;overflow-x:auto;padding:8px 12px 10px;background:#13171a;scrollbar-width:none}
+.cy-keys::-webkit-scrollbar{display:none}
+.cy-keys button{flex:none;min-width:44px;height:40px;padding:0 10px;border:0;border-radius:6px;background:#242b30;color:#e3e7ea;font:600 15px var(--mono)}
+.cy-keys button:active{background:var(--accent);color:#fff}
+
+.cy-flag{margin-top:16px}
+.cy-flag .field{font-family:var(--mono)}
+
+/* python / output */
+.cy-py{display:grid;gap:10px;margin-top:4px}
+.cy-code{width:100%;min-height:260px;resize:vertical;background:var(--term);color:#fff;border:0;border-radius:12px;padding:14px;font:16px/1.5 var(--mono);tab-size:4;-webkit-tab-size:4}
+.cy-pyout{background:var(--term);color:var(--tink);border-radius:12px;padding:12px 14px;margin:0;min-height:72px;max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:14px/1.45 var(--mono)}
+.cy-src{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0 0;overflow:auto;white-space:pre-wrap;word-break:break-word;font:13px/1.45 var(--mono)}
+
+/* lab web */
+.cy-lab{margin-top:4px}
+.cy-url{font-family:var(--mono);flex:1}
+.cy-host{flex:none;color:var(--mute);white-space:nowrap}
+.cy-dev{border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:10px 12px}
+.cy-ck{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px}
+.cy-ck .field{font-family:var(--mono)}
+.mono{font-family:var(--mono)}
+input.mono{font-size:13px}
+
+/* checklist VM */
+.cy-check{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:10px}
+.cy-check li{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start}
+.cy-check input{width:22px;height:22px;margin-top:2px;accent-color:var(--accent)}
+.cy-check label{line-height:1.4}
