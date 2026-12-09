@@ -8,6 +8,7 @@ const COURSES = {
 };
 
 import { sync } from './sync.js';
+import { createStats, renderStats, summarize, fmtDur } from './stats.js';
 
 // --- salvataggio locale (sul telefono), sincronizzato tra dispositivi se collegato ---
 const store = {
@@ -21,6 +22,8 @@ const store = {
   },
   del(key) { try { const k = 'lab:' + key; if (localStorage.getItem(k) == null) return; localStorage.removeItem(k); sync.touch(k); } catch (e) {} },
 };
+
+const stats = createStats(store);
 
 // --- connessione ---
 const online = () => navigator.onLine !== false;
@@ -69,21 +72,23 @@ let backHandler = null, current = null, updateReady = false;
 function setTitle(t) { $('brandText').textContent = t || 'Laboratorio'; }
 function goHome() {
   if (updateReady) { location.reload(); return; }
+  stats.leave();
   closeSheet(); backHandler = null; current = null;
   const c = $('course'); c.hidden = true; c.replaceChildren();
   $('home').hidden = false; $('back').hidden = true; setTitle(); setAccent('#e8251a', '#fff');
-  paintProgress(); scrollTo(0, 0);
+  paintProgress(); paintStatRow(); scrollTo(0, 0);
 }
 function setAccent(a, ink) { document.documentElement.style.setProperty('--accent', a); document.documentElement.style.setProperty('--accent-ink', ink); }
 const api = {
   store, online, help, closeSheet, el, claudeUrl,
   setTitle,
+  section(s) { stats.section(s); },          // il corso dice in quale sezione si trova (per le statistiche)
   onBack(fn) { backHandler = fn; },          // fn() -> true se ha gestito il "indietro" internamente
   home: goHome,
   scrollTop() { scrollTo(0, 0); },
 };
 async function openCourse(id) {
-  const info = COURSES[id]; current = id; closeSheet();
+  const info = COURSES[id]; current = id; closeSheet(); stats.enter(id);
   $('home').hidden = true; $('back').hidden = false; setTitle(info.title); setAccent(info.accent, info.accentInk);
   const root = $('course'); root.hidden = false; root.replaceChildren(el('p', { class: 'muted' }, 'Carico…'));
   // Prima di aprire un corso aspetta (al massimo 4 s) la sincronizzazione in corso, per partire dai dati più recenti.
@@ -113,6 +118,21 @@ async function paintProgress() {
 }
 paintProgress();
 
+// --- statistiche di utilizzo ---
+function paintStatRow() {
+  const all = stats.all(), d = summarize(all, 1), w = summarize(all, 7);
+  $('statText').textContent = 'Oggi ' + fmtDur(d.total) + ' · 7 giorni ' + fmtDur(w.total);
+}
+function openStats() {
+  closeSheet(); current = null; backHandler = null;
+  $('home').hidden = true; $('back').hidden = false; setTitle('Statistiche'); setAccent('#5b6670', '#fff');
+  const root = $('course'); root.hidden = false; root.replaceChildren();
+  renderStats(root, api, stats); scrollTo(0, 0);
+}
+$('statBtn').addEventListener('click', openStats);
+paintStatRow();
+setInterval(() => { if (!$('home').hidden) paintStatRow(); }, 30000);
+
 // --- sincronizzazione tra dispositivi ---
 let pendingSync = null;
 function doSync() {
@@ -127,7 +147,7 @@ function toast(text) {
 }
 sync.onRemote = () => {
   toast('Progressi aggiornati dagli altri dispositivi');
-  if (current) openCourse(current); else paintProgress();
+  if (current) openCourse(current); else { paintProgress(); paintStatRow(); }
 };
 function fmtTime(ms) { const d = new Date(ms); return d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + (d.toDateString() === new Date().toDateString() ? '' : ' del ' + d.toLocaleDateString('it-IT')); }
 function paintSync(s = sync.state()) {

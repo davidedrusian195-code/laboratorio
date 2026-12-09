@@ -30,7 +30,7 @@ export async function mount(root, api) {
   const updateTotal = () => store.set('progress:cyber', { done: PATHS.reduce((s, p) => s + nDone(p.id), 0), total: TOTAL });
   updateTotal();
 
-  const title = t => api.setTitle(t || 'Cybersecurity');
+  const title = t => { api.setTitle(t || 'Cybersecurity'); if (api.section) api.section(cur && cur.pid || 'percorsi'); };
   const back = fn => api.onBack(fn);
 
   // ---------------- schermata percorsi ----------------
@@ -38,7 +38,6 @@ export async function mount(root, api) {
     cur = null; title(); back(() => false);
     const nextPath = PATHS.find(p => nDone(p.id) < p.total) || PATHS[0];
     const wrap = el('div', { class: 'stack' });
-    wrap.append(el('p', { class: 'lead' }, 'Scegli il percorso del giorno. L\'ordine consigliato alterna i temi: prima il terminale, poi Python, poi il web, infine i lab sulla tua macchina — ma vai pure dove ti porta la curiosità.'));
     wrap.append(el('div', { class: 'reco small' }, el('b', {}, 'Consigliato oggi: '), nextPath.title + ' (' + (PATHS.indexOf(nextPath) === 0 || nDone(nextPath.id) === 0 ? 'inizia qui' : 'continua da dove eri') + ')'));
     const grid = el('div', { class: 'stack' });
     for (const p of PATHS) {
@@ -47,7 +46,6 @@ export async function mount(root, api) {
         el('span', { class: 'cy-ic' }, p.icon),
         el('span', { class: 'grow' },
           el('span', { class: 'cy-pt' }, p.n + '. ' + p.title),
-          el('small', {}, p.desc),
           el('span', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct + '%' })),
           el('small', { class: 'muted' }, d === p.total ? 'completato · ' + p.total + '/' + p.total : d ? 'avanzamento ' + d + '/' + p.total : p.total + ' da fare')),
         el('span', { class: 'cy-go small' }, d && d < p.total ? 'Continua ›' : d === p.total ? 'Rivedi ›' : 'Inizia ›'));

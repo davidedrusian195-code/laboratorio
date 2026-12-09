@@ -134,7 +134,7 @@ export async function mount(root, api) {
 
   // ================================================================ HOME
   function homeView() {
-    api.setTitle('Scacchi');
+    api.setTitle('Scacchi'); api.section && api.section('home');
     const pr = progress();
     const d = S.done;
     const t = todayPlan();
@@ -152,7 +152,6 @@ export async function mount(root, api) {
     const nx = nextToday();
     const todayCard = h('div', { class: 'card today stack' },
       h('p', { class: 'kicker', style: 'margin:0' }, 'ALLENAMENTO DI OGGI · ' + nDone + '/' + t.items.length),
-      h('p', { class: 'small muted', style: 'margin:0' }, 'Un finale, cinque problemi, una partita. Circa 30 minuti.'),
       todayList,
       nx ? btn(nDone ? 'Continua' : 'Inizia', () => openItem(nx, { today: true }), 'btn accent block') : h('p', { class: 'msg ok' }, 'Fatto per oggi. Bravo.'));
 
@@ -162,14 +161,12 @@ export async function mount(root, api) {
       glyphBox(glyph), h('span', {}, h('span', { class: 't' }, title), h('span', { class: 'd' }, sub)), h('span', { class: 's' }, stat));
     root.append(
       h('p', { class: 'kicker' }, 'SCACCHI · ' + pr.done + '/' + pr.total),
-      h('h1', {}, 'Teoria giocando'),
-      h('p', { class: 'lead' }, 'Come col maestro: niente aperture a memoria. Posizioni concrete da giocare, pillole brevi, i tuoi errori analizzati.'),
       todayCard,
       h('div', { class: 'stack', style: 'margin-top:14px' },
-        sec('wK', 'Finali', 'Re e pedone, Lucena, Philidor… giocati contro il motore', nE + '/' + ENDINGS.length, () => go(endingsView)),
+        sec('wK', 'Finali', '', nE + '/' + ENDINGS.length, () => go(endingsView)),
         sec('wN', 'Tattica per temi', TACTICS.themes.length + ' temi, ' + TACTICS.problems.length + ' problemi', nT + '/' + TACTICS.problems.length, () => go(themesView)),
-        sec('wQ', 'Gioca contro il computer', game && !game.result ? 'Partita in corso: riprendila' : 'Livello 1200–2000, poi analisi degli errori', '', () => go(playView, {})),
-        sec('wP', 'Principi', 'Centro, sviluppo, arrocco, piani: poche idee', nQ + '/' + ALL_QUIZ.length, () => go(principlesView))),
+        sec('wQ', 'Gioca contro il computer', game && !game.result ? 'Partita in corso: riprendila' : '', '', () => go(playView, {})),
+        sec('wP', 'Principi', '', nQ + '/' + ALL_QUIZ.length, () => go(principlesView))),
       h('div', { class: 'row', style: 'margin-top:14px' },
         btn('I miei errori (' + store.get('chess:errors', []).length + ')', () => go(errorsView)),
         btn('Info', () => go(infoView))));
@@ -182,7 +179,7 @@ export async function mount(root, api) {
 
   // ================================================================ FINALI
   function endingsView() {
-    api.setTitle('Finali');
+    api.setTitle('Finali'); api.section && api.section('finali');
     const d = S.done.e;
     const list = h('ul', { class: 'list' });
     ENDINGS.forEach((L, i) => {
@@ -191,12 +188,11 @@ export async function mount(root, api) {
         h('span', { class: 'n' }, String(i + 1).padStart(2, '0')), h('span', {}, h('span', { class: 't' }, L.title), h('span', { class: 'd' }, L.sub)),
         h('span', { class: 's' }, n + '/' + L.positions.length))));
     });
-    root.append(h('p', { class: 'kicker' }, 'FINALI'), h('h2', {}, 'Alla maniera del maestro'),
-      h('p', { class: 'lead' }, 'Una pillola, poi giochi la posizione contro Stockfish con un obiettivo. Se sbagli ti mostro cosa è successo e riprovi.'), list);
+    root.append(h('p', { class: 'kicker' }, 'FINALI'), list);
   }
 
   function lessonView(L, idx, ctx = {}) {
-    api.setTitle(L.title);
+    api.setTitle(L.title); api.section && api.section('finali');
     const d = S.done.e;
     if (idx == null) { idx = L.positions.findIndex((p, k) => !d[L.id + '-' + (k + 1)]); if (idx < 0) idx = 0; }
     const tabs = h('div', { class: 'tabs', role: 'tablist' });
@@ -348,7 +344,7 @@ export async function mount(root, api) {
 
   // ================================================================ TATTICA
   function themesView() {
-    api.setTitle('Tattica');
+    api.setTitle('Tattica'); api.section && api.section('tattica');
     const d = S.done.t;
     const list = h('ul', { class: 'list' });
     TACTICS.themes.forEach((th, i) => {
@@ -358,10 +354,10 @@ export async function mount(root, api) {
         h('span', { class: 'n' }, String(i + 1).padStart(2, '0')), h('span', {}, h('span', { class: 't' }, th.title), h('span', { class: 'd' }, th.sub)), h('span', { class: 's' }, n + '/' + ps.length))));
     });
     const mixed = btn('Misto: 5 problemi non ancora risolti', () => { const p = TACTICS.problems.filter(x => !d[x.id]); const q = p.length ? p[Math.floor(Math.random() * p.length)] : TACTICS.problems[0]; go(problemView, q, { mixed: true }); }, 'btn accent block');
-    root.append(h('p', { class: 'kicker' }, 'TATTICA PER TEMI'), h('h2', {}, 'Riconoscere gli schemi'), h('p', { class: 'lead' }, 'Ogni tema: una pillola e problemi dal più facile al più difficile. Giochi tu le tue mosse, l\'app risponde con quelle dell\'avversario.'), mixed, h('div', { style: 'height:12px' }), list);
+    root.append(h('p', { class: 'kicker' }, 'TATTICA PER TEMI'), mixed, h('div', { style: 'height:12px' }), list);
   }
   function themeView(th) {
-    api.setTitle(th.title);
+    api.setTitle(th.title); api.section && api.section('tattica');
     const d = S.done.t, f = S.failed();
     const ps = TACTICS.problems.filter(p => p.theme === th.id);
     const list = h('ul', { class: 'list' });
@@ -375,7 +371,7 @@ export async function mount(root, api) {
 
   function problemView(p, ctx = {}) {
     const th = THEME_BY_ID[p.theme];
-    api.setTitle(th.title);
+    api.setTitle(th.title); api.section && api.section('tattica');
     const ps = TACTICS.problems.filter(x => x.theme === p.theme);
     const num = ps.indexOf(p) + 1;
     const me = p.fen.split(' ')[1];
@@ -464,7 +460,7 @@ export async function mount(root, api) {
 
   // ================================================================ GIOCA
   function playView(ctx = {}) {
-    api.setTitle('Gioca');
+    api.setTitle('Gioca'); api.section && api.section('gioca');
     const saved = store.get('chess:game', null);
     if (saved && !saved.result) return gameView(saved, ctx);
     const opts = store.get('chess:playopts', { color: 'w', elo: 1600, clock: 0 });
@@ -609,7 +605,7 @@ export async function mount(root, api) {
   const TH = [[300, 3, 'errore grave', '??'], [120, 2, 'errore', '?'], [50, 1, 'imprecisione', '?!']];
   function classify(loss) { for (const [t, q, name, sym] of TH) if (loss >= t) return { q, name, sym }; return null; }
   function analysisView(g, ctx = {}) {
-    api.setTitle('Analisi');
+    api.setTitle('Analisi'); api.section && api.section('gioca');
     const fens = [g.start]; const sans = []; const ucis = g.moves.slice();
     { const t = new Chess(g.start); for (const u of ucis) { const m = uciMove(t, u); sans.push(m.san); fens.push(t.fen()); } }
     const N = ucis.length;
@@ -730,9 +726,9 @@ export async function mount(root, api) {
 
   // ================================================================ I MIEI ERRORI
   function errorsView() {
-    api.setTitle('I miei errori');
+    api.setTitle('I miei errori'); api.section && api.section('errori');
     const errs = store.get('chess:errors', []);
-    root.append(h('p', { class: 'kicker' }, 'I MIEI ERRORI'), h('h2', {}, 'Ripassa le tue posizioni'), h('p', { class: 'lead' }, 'Le posizioni in cui hai sbagliato nelle tue partite. Trova la mossa che non hai visto.'));
+    root.append(h('p', { class: 'kicker' }, 'I MIEI ERRORI'));
     if (!errs.length) { root.append(h('p', { class: 'muted' }, 'Ancora vuoto. Gioca una partita, poi "Analizza" e salva gli errori.'), btn('Gioca una partita', () => replace(playView, {}), 'btn accent')); return; }
     const ul = h('ul', { class: 'list' });
     errs.forEach((e, i) => ul.append(h('li', {}, h('button', { class: 'item' + (e.solved ? ' done' : ''), type: 'button', onclick: () => go(errorView, e) },
@@ -742,7 +738,7 @@ export async function mount(root, api) {
     root.append(ul);
   }
   function errorView(e) {
-    api.setTitle('Errore da ripassare');
+    api.setTitle('Errore da ripassare'); api.section && api.section('errori');
     let game = new Chess(e.fen); const me = game.turn();
     let busy = false, over = false, bestEv = null, last = null; const tried = [];
     const stat = statusLine(); const fb = feedback();
@@ -792,15 +788,15 @@ export async function mount(root, api) {
 
   // ================================================================ PRINCIPI
   function principlesView() {
-    api.setTitle('Principi');
+    api.setTitle('Principi'); api.section && api.section('principi');
     const d = S.done.q;
     const ul = h('ul', { class: 'list' });
     PRINCIPLES.forEach((P, i) => { const n = P.quiz.filter((q, k) => d[P.id + '-' + (k + 1)]).length; ul.append(h('li', {}, h('button', { class: 'item' + (n === P.quiz.length ? ' done' : ''), type: 'button', onclick: () => go(principleView, P, 0) },
       h('span', { class: 'n' }, String(i + 1).padStart(2, '0')), h('span', {}, h('span', { class: 't' }, P.title), h('span', { class: 'd' }, P.sub)), h('span', { class: 's' }, n + '/' + P.quiz.length)))); });
-    root.append(h('p', { class: 'kicker' }, 'PRINCIPI'), h('h2', {}, 'Poche idee, niente memoria'), h('p', { class: 'lead' }, 'Nessun repertorio di aperture: solo i principi, ciascuno con qualche posizione "qual è la mossa migliore?" verificata col motore.'), ul);
+    root.append(h('p', { class: 'kicker' }, 'PRINCIPI'), ul);
   }
   function principleView(P, k) {
-    api.setTitle(P.title);
+    api.setTitle(P.title); api.section && api.section('principi');
     const q = P.quiz[k]; const id = P.id + '-' + (k + 1);
     const fen = quizFen(q); const game = new Chess(fen);
     const board = new Board(h('div', {}), { orientation: game.turn() });
@@ -830,7 +826,7 @@ export async function mount(root, api) {
 
   // ================================================================ INFO
   function infoView() {
-    api.setTitle('Info');
+    api.setTitle('Info'); api.section && api.section('info');
     root.append(h('p', { class: 'kicker' }, 'INFO'), h('h2', {}, 'Come funziona'),
       html('div', 'theory card', `<p>Tutto gira sul telefono, anche offline: le regole con <b>chess.js</b>, il motore <b>Stockfish 17.1</b> (versione leggera, un solo thread) per rispondere alle tue mosse, verificare i finali e analizzare le partite.</p>
 <p>I problemi di tattica e le posizioni dei finali sono stati composti a mano e verificati uno per uno con Stockfish (profondità 20): la mossa della soluzione è la migliore con un margine netto, le risposte dell'avversario sono le migliori.</p>

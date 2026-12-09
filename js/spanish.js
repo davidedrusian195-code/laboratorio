@@ -234,7 +234,7 @@ export async function mount(root, api) {
 
   // ================================================================ HOME
   function home() {
-    api.setTitle('Spagnolo');
+    api.setTitle('Spagnolo'); api.section && api.section('home');
     const units = S.units();
     const q = buildQueue();
     const next = UNITS.find(u => !(units[u.id] && units[u.id].done));
@@ -268,8 +268,7 @@ export async function mount(root, api) {
         el('span', {}, el('span', { class: 't' }, u.title), el('span', { class: 'd' }, u.sub)),
         el('span', { class: 's' }, st && st.done ? 'fatta · ' + Math.round(st.score * 100) + '%' : u === next ? 'tocca a te' : '~' + unitMinutes(u) + ' min'))));
     }
-    app.append(h('h1', 'es-h1', 'Spagnolo di Spagna'),
-      h('p', 'lead', 'Frasi vere, poca teoria, tanta pratica. In volo funziona tutto offline.'),
+    app.append(
       today, tools, h('h2', 'es-sec', 'Unità'), list);
   }
   const unitMinutes = u => Math.round(u.chunks.length * 0.35 + u.ex.length * 0.6);
@@ -278,7 +277,7 @@ export async function mount(root, api) {
   function unit(id) {
     const u = UNITS.find(x => x.id === id);
     const st = S.units()[u.id];
-    api.setTitle('Unità ' + u.n);
+    api.setTitle('Unità ' + u.n); api.section && api.section('unita');
     const theory = el('details', { class: 'pill es-theory', ...(st && st.done ? {} : { open: '' }) },
       el('summary', {}, 'Pillola: ' + u.pill), el('div', {}));
     theory.lastChild.innerHTML = u.theory; // teoria statica scritta da noi
@@ -301,7 +300,7 @@ export async function mount(root, api) {
   // ================================================================ ESERCIZI
   function exercises(id) {
     const u = UNITS.find(x => x.id === id);
-    api.setTitle('Unità ' + u.n + ' · esercizi');
+    api.setTitle('Unità ' + u.n + ' · esercizi'); api.section && api.section('unita');
     const queue = u.ex.map(e => ({ e, retry: false }));
     const total = u.ex.length;
     let pos = 0, first = 0, firstOk = 0;
@@ -467,7 +466,7 @@ export async function mount(root, api) {
 
   // ================================================================ RIPASSO
   function review() {
-    api.setTitle('Ripasso');
+    api.setTitle('Ripasso'); api.section && api.section('ripasso');
     const queue = buildQueue();
     // sessione da ~10 minuti
     let t = 0; const sess = [];
@@ -569,7 +568,7 @@ export async function mount(root, api) {
 
   // ================================================================ ASCOLTA E RIPETI
   function repeat(items, title) {
-    api.setTitle('Ascolta e ripeti');
+    api.setTitle('Ascolta e ripeti'); api.section && api.section('ascolta');
     let i = 0; const redo = [];
     const stage = el('div', { class: 'es-stage' });
     app.append(h('p', 'kicker', title), h('p', 'small muted', 'Ascolta, ripeti ad alta voce imitando ritmo e intonazione, poi giudica tu.'), stage);
@@ -599,7 +598,7 @@ export async function mount(root, api) {
 
   // ================================================================ FRASARIO
   function phrasebook(cat) {
-    api.setTitle('Il mio frasario');
+    api.setTitle('Il mio frasario'); api.section && api.section('frasario');
     const units = S.units();
     let added = S.added();
     const inReview = p => (units[p.u] && units[p.u].done) || added.has(p.id);
@@ -637,7 +636,7 @@ export async function mount(root, api) {
 
   // ================================================================ TABELLE VERBI
   function verbs(inf) {
-    api.setTitle('Tabelle verbi');
+    api.setTitle('Tabelle verbi'); api.section && api.section('verbi');
     const v = VERBS.find(x => x.inf === inf) || VERBS[0];
     const chips = el('div', { class: 'es-chips' }, VERBS.map(x => el('button', { type: 'button', class: 'es-chip', 'aria-pressed': String(x === v), 'data-verb': x.inf, onclick: () => swap(verbs, x.inf) }, x.inf)));
     const P = ['yo', 'tú', 'él / ella / usted', 'nosotros', 'vosotros', 'ellos / ustedes'];
