@@ -120,8 +120,8 @@ paintProgress();
 
 // --- statistiche di utilizzo ---
 function paintStatRow() {
-  const all = stats.all(), d = summarize(all, 1), w = summarize(all, 7);
-  $('statText').textContent = 'Oggi ' + fmtDur(d.total) + ' · 7 giorni ' + fmtDur(w.total);
+  const all = stats.all(), d = summarize(all, 'day'), w = summarize(all, 'week');
+  $('statText').textContent = 'Oggi ' + fmtDur(d.total) + ' · Settimana ' + fmtDur(w.total);
 }
 function openStats() {
   closeSheet(); current = null; backHandler = null;

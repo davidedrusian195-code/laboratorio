@@ -80,47 +80,64 @@ export function createStats(store) {
   };
 }
 
-// Totali su un intervallo di giorni (1 = oggi, 7, 30)
-export function summarize(all, days) {
-  const list = [];
-  for (let i = days - 1; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); list.push(dayKey(d)); }
-  const bySec = {}, byCourse = {}, perDay = list.map(day => ({ day, total: 0, byCourse: {} }));
+// Periodi di calendario: 'day' oggi, 'week' da lunedì, 'month' questo mese, 'year' quest'anno.
+const MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+function periodDays(period) {
+  const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let end = new Date(start);
+  if (period === 'week') { start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); end = new Date(start); end.setDate(end.getDate() + 6); }
+  if (period === 'month') { start.setDate(1); end = new Date(start.getFullYear(), start.getMonth() + 1, 0); }
+  if (period === 'year') { start.setMonth(0, 1); end = new Date(start.getFullYear(), 11, 31); }
+  const days = [], today = dayKey(now);
+  for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) days.push(dayKey(d));
+  return { days, elapsed: days.filter(d => d <= today).length };
+}
+export function summarize(all, period) {
+  const { days, elapsed } = periodDays(period);
+  const bySec = {}, byCourse = {};
+  const buckets = period === 'year' ? MONTHS.map((m, i) => ({ label: m, key: String(i + 1).padStart(2, '0'), total: 0, byCourse: {} }))
+    : days.map(day => ({ day, total: 0, byCourse: {} }));
   let total = 0;
-  list.forEach((day, i) => {
+  for (const day of days) {
+    const b = period === 'year' ? buckets[+day.slice(5, 7) - 1] : buckets[days.indexOf(day)];
     for (const [k, v] of Object.entries(all[day] || {})) {
       const c = k.split(':')[0];
       bySec[k] = (bySec[k] || 0) + v; byCourse[c] = (byCourse[c] || 0) + v; total += v;
-      perDay[i].total += v; perDay[i].byCourse[c] = (perDay[i].byCourse[c] || 0) + v;
+      b.total += v; b.byCourse[c] = (b.byCourse[c] || 0) + v;
     }
-  });
-  return { total, bySec, byCourse, perDay };
+  }
+  return { total, bySec, byCourse, buckets, elapsed };
 }
 
 export function renderStats(root, api, stats) {
   const { el } = api;
-  let range = 1;
-  const RANGES = [[1, 'Oggi'], [7, '7 giorni'], [30, '30 giorni']];
+  let period = 'day';
+  const RANGES = [['day', 'Oggi'], ['week', 'Settimana'], ['month', 'Mese'], ['year', 'Anno']];
+  const SUB = { day: 'di studio oggi', week: 'questa settimana', month: 'a ' + ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'][new Date().getMonth()], year: 'nel ' + new Date().getFullYear() };
   const tabs = el('div', { class: 'tabs', role: 'tablist' });
   const body = el('div', { class: 'stack' });
   function paint() {
-    for (const b of tabs.children) b.setAttribute('aria-selected', String(+b.dataset.r === range));
-    const s = summarize(stats.all(), range);
+    for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.r === period));
+    const s = summarize(stats.all(), period);
     body.replaceChildren();
-    body.append(el('div', { class: 'st-total' }, el('span', { class: 'st-big' }, fmtDur(s.total)), el('span', { class: 'muted small' }, range === 1 ? 'di studio oggi' : 'negli ultimi ' + range + ' giorni' + (s.total ? ' · media ' + fmtDur(s.total / range) + ' al giorno' : ''))));
+    body.append(el('div', { class: 'st-total' }, el('span', { class: 'st-big' }, fmtDur(s.total)),
+      el('span', { class: 'muted small' }, SUB[period] + (period !== 'day' && s.total ? ' · media ' + fmtDur(s.total / s.elapsed) + ' al giorno' : ''))));
     if (!s.total) { body.append(el('p', { class: 'muted' }, 'Ancora niente in questo periodo.')); return; }
     const topSec = Object.entries(s.bySec).sort((a, b) => b[1] - a[1])[0];
     const tc = topSec[0].split(':')[0];
     body.append(el('p', { class: 'small' }, 'La sezione che usi di più: ', el('b', {}, COURSE_INFO[tc].title + ' · ' + (SECTION_LABEL[topSec[0]] || topSec[0].split(':')[1])), ' (' + fmtDur(topSec[1]) + ')'));
-    if (range > 1) {
-      const max = Math.max(...s.perDay.map(d => d.total), 1);
-      const chart = el('div', { class: 'st-days', role: 'img', 'aria-label': 'Minuti di studio per giorno' });
-      for (const d of s.perDay) {
-        const col = el('div', { class: 'st-col', title: d.day + ': ' + fmtDur(d.total) });
+    if (period !== 'day') {
+      const max = Math.max(...s.buckets.map(d => d.total), 1);
+      const chart = el('div', { class: 'st-days', role: 'img', 'aria-label': period === 'year' ? 'Tempo di studio per mese' : 'Tempo di studio per giorno' });
+      for (const d of s.buckets) {
+        const col = el('div', { class: 'st-col', title: (d.day || d.label) + ': ' + fmtDur(d.total) });
         const stack = el('div', { class: 'st-stack', style: 'height:' + Math.round(100 * d.total / max) + '%' });
         for (const c of Object.keys(COURSE_INFO)) if (d.byCourse[c]) stack.append(el('i', { style: 'background:' + COURSE_INFO[c].color + ';flex-grow:' + d.byCourse[c] }));
         col.append(stack);
-        const dt = new Date(d.day + 'T12:00:00');
-        col.append(el('span', { class: 'st-lbl' }, range === 7 ? 'dlmmgvs'[dt.getDay()].toUpperCase() : (dt.getDate() === 1 || dt.getDate() % 5 === 0 ? String(dt.getDate()) : '')));
+        let lbl = '';
+        if (period === 'year') lbl = d.label.slice(0, 1).toUpperCase();
+        else { const dt = new Date(d.day + 'T12:00:00'); lbl = period === 'week' ? 'dlmmgvs'[dt.getDay()].toUpperCase() : (dt.getDate() === 1 || dt.getDate() % 5 === 0 ? String(dt.getDate()) : ''); }
+        col.append(el('span', { class: 'st-lbl' }, lbl));
         chart.append(col);
       }
       body.append(chart);
@@ -141,7 +158,7 @@ export function renderStats(root, api, stats) {
   }
   for (const [r, label] of RANGES) {
     const b = el('button', { type: 'button', role: 'tab', 'data-r': r }, label);
-    b.onclick = () => { range = r; paint(); };
+    b.onclick = () => { period = r; paint(); };
     tabs.append(b);
   }
   root.append(tabs, body,
