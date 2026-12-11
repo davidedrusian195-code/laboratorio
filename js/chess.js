@@ -1257,7 +1257,7 @@ export async function mount(root, api) {
     const stat = statusLine(); const fb = feedback();
     const board = new Board(h('div', {}), { orientation: me, onMove: m => onMove(m) });
     const tools = h('div', { class: 'tools tools3' }, btn('Aiuto', () => helpLine()), btn('Ricomincia', () => restart()), btn('Gira', () => board.toggleFlip()));
-    host.append(h('p', { class: 'goal' }, h('b', {}, 'Obiettivo'), 'Gioca le tue mosse della linea a memoria. L\'avversario risponde da solo.'), stat.box, board.el, tools, fb);
+    host.append(h('p', { class: 'goal' }, h('b', {}, 'Obiettivo'), 'Gioca le tue mosse della linea a memoria. L\'avversario risponde da solo. Le spiegazioni sono in "Guarda".'), stat.box, board.el, tools, fb);
     onLeave(() => { alive = false; });
     function paint(t) { board.set({ game, movable: busy || over || game.turn() !== me ? null : me, last }); stat.set(game, t || (over ? 'Linea finita.' : game.turn() === me ? 'Tocca a te: mossa ' + (Math.floor(step / 2) + 1) + '.' : 'L\'avversario muove…')); }
     async function opp() {
@@ -1267,10 +1267,10 @@ export async function mount(root, api) {
       if (!alive || over) return;
       const m = game.move(L.moves[step]); last = [m.from, m.to];
       board.setArrows([{ from: m.from, to: m.to }]);
-      say(fb, '', plyHead(L, step, m), L.notes[step]);
+      const said = 'L\'avversario ha giocato ' + moveLabel(m) + '. Tocca a te.';
       step++; busy = false;
       if (step >= N) return finish();
-      paint();
+      paint(said);
     }
     function onMove(m) {
       if (busy || over || game.turn() !== me) return;
@@ -1279,8 +1279,8 @@ export async function mount(root, api) {
       const exp = ms[step];
       if (mv.san === exp.san) {
         last = [mv.from, mv.to]; board.setArrows([]); board.setMarks({});
-        say(fb, 'ok', 'Giusto: ' + moveLabel(mv), L.notes[step]);
-        step++; paint();
+        fb.hidden = true;
+        step++; paint('Giusto.');
         if (step >= N) return finish();
         return opp();
       }
@@ -1289,7 +1289,7 @@ export async function mount(root, api) {
       board.setMarks({ [mv.from]: 'bad', [mv.to]: 'bad' });
       board.setArrows([{ from: exp.from, to: exp.to, cls: 'alt' }]);
       paint('Non è la mossa della linea.');
-      say(fb, 'no', 'Hai giocato ' + moveLabel(mv) + '.', 'Nella linea qui si gioca ' + moveWords(exp) + ' (' + itSan(exp.san) + ', freccia verde): ' + L.notes[step].charAt(0).toLowerCase() + L.notes[step].slice(1), 'Gioca la mossa della freccia per continuare.');
+      say(fb, 'no', 'Hai giocato ' + moveLabel(mv) + '.', 'Nella linea qui si gioca ' + moveWords(exp) + ' (' + itSan(exp.san) + ', freccia verde). Giocala per continuare.');
     }
     function finish() {
       over = true; busy = false; paint();
@@ -1299,11 +1299,10 @@ export async function mount(root, api) {
       const ls = OPENINGS.lines.filter(x => x.group === L.group); const nextL = ls[ls.indexOf(L) + 1];
       const nx = ctx.today ? nextToday() : null;
       say(fb, errors ? '' : 'ok', errors ? 'Linea finita con ' + errors + (errors === 1 ? ' errore' : ' errori') + '. Rifalla per fissarla.' : 'Linea finita senza errori' + (d.o[L.id].ok >= 2 ? ': ora è sicura (✓✓).' : '. Ancora una volta e diventa sicura.'),
-        html('div', 'theory plan', L.plan),
         h('div', { class: 'row', style: 'margin-top:8px' },
           ctx.today ? (nx ? btn('Avanti (allenamento di oggi)', () => openItem(nx, ctx), 'btn accent') : btn('Allenamento finito', () => { stack.length = 1; show(); }, 'btn accent'))
             : nextL ? btn('Linea successiva: ' + nextL.title, () => replace(lineView, nextL, lineState(nextL).seen ? 'drill' : 'watch', ctx), 'btn accent') : null,
-          btn('Rifai', () => restart())));
+          btn('Rifai', () => restart()), btn('Rivedi le spiegazioni', () => replace(lineView, L, 'watch', ctx))));
     }
     function restart() { game = new Chess(); step = 0; errors = 0; busy = false; over = false; last = null; board.setArrows([]); board.setMarks({}); fb.hidden = true; paint(); if (me === 'b') opp(); }
     function helpLine() {
