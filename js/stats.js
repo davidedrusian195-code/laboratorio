@@ -11,7 +11,7 @@ export const COURSE_INFO = {
 export const SECTION_LABEL = {
   'cyber:percorsi': 'Scelta del percorso', 'cyber:term': 'Terminale Linux', 'cyber:py': 'Python', 'cyber:web': 'Web hacking', 'cyber:vm': 'Macchina virtuale',
   'spanish:home': 'Pagina del corso', 'spanish:unita': 'Unità ed esercizi', 'spanish:ripasso': 'Ripasso', 'spanish:ascolta': 'Ascolta e ripeti', 'spanish:frasario': 'Frasario', 'spanish:verbi': 'Tabelle verbi',
-  'chess:home': 'Pagina del corso', 'chess:finali': 'Finali', 'chess:tattica': 'Tattica', 'chess:gioca': 'Partite e analisi', 'chess:errori': 'I miei errori', 'chess:principi': 'Principi', 'chess:info': 'Info',
+  'chess:home': 'Pagina del corso', 'chess:finali': 'Finali', 'chess:tattica': 'Tattica', 'chess:gioca': 'Partite e analisi', 'chess:errori': 'I miei errori', 'chess:principi': 'Principi', 'chess:info': 'Info', 'chess:aperture': 'Aperture', 'chess:caselle': 'Le caselle',
 };
 
 export const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');

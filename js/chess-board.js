@@ -11,7 +11,7 @@ export function sqXY(sq, flip) {
 }
 
 export class Board {
-  // opts: { orientation:'w'|'b', coords:true, onMove({from,to,promotion}) }
+  // opts: { orientation:'w'|'b', coords:true, onMove({from,to,promotion}), onTap(sq) }
   constructor(parent, opts = {}) {
     this.opts = opts;
     this.flip = opts.orientation === 'b';
@@ -68,6 +68,7 @@ export class Board {
       d.className = 'cb-sq ' + ((f + r) % 2 ? 'l' : 'd');
       d.setAttribute('role', 'gridcell');
       d.replaceChildren();
+      const n = document.createElement('span'); n.className = 'cb-n'; n.textContent = sq; d.append(n); // nome della casa (visibile solo se attivato)
       if (this.opts.coords !== false) {
         if (y === 7) { const c = document.createElement('span'); c.className = 'cb-f'; c.textContent = FILES[f]; d.append(c); }
         if (x === 0) { const c = document.createElement('span'); c.className = 'cb-r'; c.textContent = r + 1; d.append(c); }
@@ -177,6 +178,7 @@ export class Board {
 
   tap(sq) {
     if (this.promo) return;
+    if (this.opts.onTap) { this.opts.onTap(sq); return; }   // modalità "tocca una casa" (esercizi sulle coordinate)
     if (this.sel) {
       if (sq === this.sel) { this.sel = null; this.render(); return; }
       if (this._dests(this.sel).some(m => m.to === sq)) { this._try(this.sel, sq); return; }
@@ -230,12 +232,16 @@ export class Board {
   _drawArrows() {
     this.svg.replaceChildren();
     if (!this.arrows.length) return;
+    // una punta per ogni colore di freccia (blu, verde "alt", rossa "bad")
     const defs = document.createElementNS(NS, 'defs');
-    const mk = document.createElementNS(NS, 'marker');
-    mk.setAttribute('id', 'cbah'); mk.setAttribute('viewBox', '0 0 10 10'); mk.setAttribute('refX', '5'); mk.setAttribute('refY', '5');
-    mk.setAttribute('markerWidth', '3.2'); mk.setAttribute('markerHeight', '3.2'); mk.setAttribute('orient', 'auto-start-reverse');
-    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', 'M0,0 L10,5 L0,10 z'); p.setAttribute('class', 'cb-ah');
-    mk.append(p); defs.append(mk); this.svg.append(defs);
+    for (const c of ['', 'alt', 'bad']) {
+      const mk = document.createElementNS(NS, 'marker');
+      mk.setAttribute('id', 'cbah' + c); mk.setAttribute('viewBox', '0 0 10 10'); mk.setAttribute('refX', '5'); mk.setAttribute('refY', '5');
+      mk.setAttribute('markerWidth', '3.2'); mk.setAttribute('markerHeight', '3.2'); mk.setAttribute('orient', 'auto-start-reverse');
+      const p = document.createElementNS(NS, 'path'); p.setAttribute('d', 'M0,0 L10,5 L0,10 z'); p.setAttribute('class', 'cb-ah ' + c);
+      mk.append(p); defs.append(mk);
+    }
+    this.svg.append(defs);
     for (const a of this.arrows) {
       const f = sqXY(a.from, this.flip), t = sqXY(a.to, this.flip);
       const x1 = f.x + .5, y1 = f.y + .5, x2 = t.x + .5, y2 = t.y + .5;
@@ -244,7 +250,7 @@ export class Board {
       l.setAttribute('x1', x1); l.setAttribute('y1', y1);
       l.setAttribute('x2', x1 + (x2 - x1) * k); l.setAttribute('y2', y1 + (y2 - y1) * k);
       l.setAttribute('class', 'cb-arrow ' + (a.cls || ''));
-      l.setAttribute('marker-end', 'url(#cbah)');
+      l.setAttribute('marker-end', 'url(#cbah' + (a.cls === 'alt' || a.cls === 'bad' ? a.cls : '') + ')');
       this.svg.append(l);
     }
   }

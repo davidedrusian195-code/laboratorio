@@ -1,4 +1,5 @@
-// Corso di SCACCHI: finali alla maniera del maestro, tattica per temi, partite col motore con analisi, principi.
+// Corso di SCACCHI: finali alla maniera del maestro, tattica per temi, partite col motore con analisi (e Coach), principi,
+// aperture spiegate mossa per mossa, lezione sulle caselle e sulla notazione.
 // Modulo per il guscio: export mount(root, api). Tutto offline (chess.js + Stockfish in un Web Worker).
 import { Chess } from '../vendor/chess/chess.js';
 import { Board, NAMES } from './chess-board.js';
@@ -7,6 +8,7 @@ import { getEngine, levelOptions, FULL, cpOf, fmtScore } from './chess-engine.js
 import ENDINGS from '../data/chess/endings.js';
 import TACTICS from '../data/chess/tactics.js';
 import PRINCIPLES from '../data/chess/principles.js';
+import OPENINGS from '../data/chess/openings.js';
 
 // ---------------------------------------------------------------- utilità
 export const T = { delay: 450 };          // ritardo della risposta dell'avversario (i test lo azzerano)
@@ -28,14 +30,129 @@ export function lineText(fen, ucis, max = 99) {
 const sideName = c => (c === 'w' ? 'il Bianco' : 'il Nero');
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uciOf = m => m.from + m.to + (m.promotion || '');
+const START_FEN = new Chess().fen();
 // punteggio (bianco) → per il giocatore
 const pov = (score, color, cap = 3000) => (color === 'w' ? 1 : -1) * cpOf(score, cap);
+// --- mosse a parole: "Cavallo prende il pedone in e5 (Cxe5)"
+const ART = { p: 'il pedone', n: 'il cavallo', b: 'l\'alfiere', r: 'la torre', q: 'la donna', k: 'il re' };
+const UN = { p: 'un pedone', n: 'un cavallo', b: 'un alfiere', r: 'una torre', q: 'la donna', k: 'il re' };
+const PL = { p: 'pedoni', n: 'cavalli', b: 'alfieri', r: 'torri', q: 'donne', k: 're' };
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+const cap1 = t => t.charAt(0).toUpperCase() + t.slice(1);
+export function moveWords(m) {
+  let t;
+  if (m.flags.includes('k')) t = 'arrocco corto';
+  else if (m.flags.includes('q')) t = 'arrocco lungo';
+  else {
+    t = NAMES[m.piece];
+    if (m.flags.includes('e')) t += ' prende il pedone en passant in ' + m.to;
+    else if (m.captured) t += ' prende ' + ART[m.captured] + ' in ' + m.to;
+    else t += ' in ' + m.to;
+    if (m.promotion) t += ' e diventa ' + NAMES[m.promotion];
+  }
+  if (m.san.includes('#')) t += ', scacco matto'; else if (m.san.includes('+')) t += ', con scacco';
+  return t;
+}
+export const moveLabel = m => cap1(moveWords(m)) + ' (' + itSan(m.san) + ')';
+// mossa (uci o SAN) giocata su una FEN → oggetto mossa di chess.js, oppure null
+export function moveAt(fen, mv) { try { const g = new Chess(fen); return mv.length >= 4 && /^[a-h][1-8][a-h][1-8]/.test(mv) ? uciMove(g, mv) : g.move(mv); } catch (e) { return null; } }
+export const labelAt = (fen, mv) => { const m = moveAt(fen, mv); return m ? moveLabel(m) : mv; };
+// materiale: "un cavallo", "due pedoni", "la donna in cambio di una torre"
+function piecesText(list) {
+  const by = {}; for (const t of list) by[t] = (by[t] || 0) + 1;
+  const NUM = ['', '', 'due', 'tre', 'quattro'];
+  return Object.keys(by).sort((a, b) => VAL[b] - VAL[a]).map(t => by[t] > 1 ? (NUM[by[t]] || by[t]) + ' ' + PL[t] : UN[t]).join(' e ');
+}
+export function materialText(lost, won) {
+  lost = lost.slice(); won = won.slice();
+  // i cambi alla pari (cavallo per alfiere compreso) non contano
+  for (let i = lost.length - 1; i >= 0; i--) { const j = won.findIndex(w => VAL[w] === VAL[lost[i]]); if (j >= 0) { won.splice(j, 1); lost.splice(i, 1); } }
+  if (!lost.length) return null;
+  return piecesText(lost) + (won.length ? ' in cambio di ' + piecesText(won) : '');
+}
+// segue una linea (uci) e conta chi cattura cosa: { lost:[tipi persi da color], won:[tipi presi da color], net }
+export function lineMaterial(fen, ucis, color, max = 8) {
+  const g = new Chess(fen); const lost = [], won = [];
+  for (const u of (ucis || []).slice(0, max)) {
+    let m; try { m = uciMove(g, u); } catch (e) { break; }
+    if (m.captured) (m.color === color ? won : lost).push(m.captured);
+    if (m.promotion) { (m.color === color ? won : lost).push(m.promotion); (m.color === color ? lost : won).push('p'); }
+  }
+  const sum = l => l.reduce((a, t) => a + VAL[t], 0);
+  return { lost, won, net: sum(won) - sum(lost) };
+}
+// --- Coach: spiega un errore a parole
+const FEM = t => t === 'r' || t === 'q';
+const lo = t => FEM(t) ? 'la' : 'lo';
+const oa = t => FEM(t) ? 'a' : 'o';
+export function wordsLine(fen, ucis, n) {
+  const g = new Chess(fen); const out = [];
+  for (const u of (ucis || []).slice(0, n)) { let m; try { m = uciMove(g, u); } catch (e) { break; } out.push(moveLabel(m)); }
+  return out.join(', poi ');
+}
+function standing(v) { return v >= 250 ? 'vinta per te' : v >= 80 ? 'migliore per te' : v > -80 ? 'in equilibrio' : v > -250 ? 'un po\' peggiore per te' : 'difficile per te'; }
+const pawns = v => (v >= 0 ? '+' : '−') + Math.abs(v / 100).toFixed(1).replace('.', ',');
+// x = { before, after, mv, preRes, post, vb, va, loss }, me = colore del giocatore
+export function coachExplain(x, me) {
+  const opp = me === 'w' ? 'b' : 'w';
+  const what = [];
+  const p = x.mv.piece, mine = cap1(ART[p]);
+  const reply = moveAt(x.after, x.post.bestmove);
+  const replyL = reply ? moveLabel(reply) : x.post.bestmove;
+  const sc = x.post.lines[0].score;
+  const oppMate = sc.mate != null && (me === 'w' ? sc.mate < 0 : sc.mate > 0);
+  const gA = new Chess(x.after), gB = new Chess(x.before);
+  let concrete = true;
+  if (oppMate) {
+    const n = Math.abs(sc.mate);
+    if (n === 1) what.push('Lasci uno scacco matto in una mossa: ' + replyL + '.');
+    else what.push('Dopo la tua mossa l\'avversario ha uno scacco matto in ' + n + ' mosse. La sequenza: ' + wordsLine(x.after, x.post.lines[0].pv, Math.min(2 * n - 1, 5)) + '.');
+  } else if (reply && reply.captured && reply.to === x.mv.to) {
+    const defended = gA.attackers(x.mv.to, me).length > 0;
+    if (defended && VAL[reply.piece] < VAL[p]) what.push(mine + ' in ' + x.mv.to + ' è difes' + oa(p) + ', ma l\'avversario ' + lo(p) + ' prende con un pezzo che vale meno: ' + replyL + '. Nello scambio ci perdi.');
+    else what.push('Hai messo ' + ART[p] + ' in ' + x.mv.to + ', dove nessun tuo pezzo ' + lo(p) + ' difende. L\'avversario ' + lo(p) + ' prende: ' + replyL + '.');
+  } else if (reply && reply.captured) {
+    const c = reply.captured, victim = ART[c] + ' in ' + reply.to;
+    if (gB.attackers(reply.to, me).includes(x.mv.from)) what.push(mine + ' in ' + x.mv.from + ' difendeva ' + victim + '. Spostando' + lo(p) + ' l\'hai lasciat' + oa(c) + ' senza difesa, e l\'avversario ' + lo(c) + ' prende: ' + replyL + '.');
+    else if (gB.attackers(reply.to, opp).length) what.push(cap1(victim) + ' era già attaccat' + oa(c) + ' e la tua mossa non ' + lo(c) + ' difende. L\'avversario ' + lo(c) + ' prende: ' + replyL + '.');
+    else { what.push('L\'avversario risponde ' + replyL + '.'); concrete = false; }
+  } else if (reply) {
+    // doppio attacco: il pezzo appena mosso attacca due tuoi pezzi importanti
+    const g2 = new Chess(x.after); g2.move({ from: reply.from, to: reply.to, promotion: reply.promotion });
+    const targets = [];
+    for (const row of g2.board()) for (const q of row) if (q && q.color === me && (q.type === 'k' || VAL[q.type] >= 3) && g2.attackers(q.square, opp).includes(reply.to)
+      && (q.type === 'k' || VAL[q.type] > VAL[reply.piece] || !g2.attackers(q.square, me).length)) targets.push(q);
+    if (targets.length >= 2) what.push('L\'avversario risponde ' + replyL + ' e attacca insieme ' + targets.map(q => ART[q.type] + ' in ' + q.square).join(' e ') + ': è un doppio attacco (forchetta). Non puoi salvare tutto.');
+    else { what.push('L\'avversario risponde ' + replyL + '.'); concrete = false; }
+  }
+  if (!oppMate) {
+    const pm = lineMaterial(x.before, [uciOf(x.mv), ...x.post.lines[0].pv], me, 9);
+    const lost = materialText(pm.lost, pm.won);
+    if (lost && pm.net <= -2) what.push((concrete ? 'Alla fine' : 'Con le mosse migliori di tutti e due, alla fine') + ' perdi ' + lost + '.');
+    else if (!concrete) what.push('Non perdi materiale subito, ma la posizione peggiora: l\'avversario ottiene un vantaggio che dura (pezzi più attivi, re meno sicuro o pedoni deboli).');
+  }
+  const best = moveAt(x.before, x.preRes.bestmove);
+  const bsc = x.preRes.lines[0].score;
+  const myMate = bsc.mate != null && (me === 'w' ? bsc.mate > 0 : bsc.mate < 0);
+  const bm = lineMaterial(x.before, x.preRes.lines[0].pv, me);
+  const wins = materialText(bm.won, bm.lost);
+  let better = 'La mossa migliore era ' + (best ? moveLabel(best) : x.preRes.bestmove);
+  if (myMate) better += ': dava scacco matto in ' + Math.abs(bsc.mate) + (Math.abs(bsc.mate) === 1 ? ' mossa.' : ' mosse.');
+  else if (bm.net >= 2 && wins) better += ': vinceva ' + wins + '.';
+  else better += '. Con questa la posizione restava ' + standing(x.vb) + '.';
+  return { title: (x.loss >= 300 ? 'Errore grave' : 'Errore') + ': ' + moveLabel(x.mv), what, better, reply, best,
+    evalText: 'Valutazione per te: ' + pawns(x.vb) + ' prima, ' + pawns(x.va) + ' dopo (1 = un pedone di vantaggio).' };
+}
 function verdict(v) { return v >= 250 ? 'vinto' : v <= -250 ? 'perso' : Math.abs(v) < 80 ? 'patta' : v > 0 ? 'meglio per te' : 'peggio per te'; }
 
 const ALL_POS = ENDINGS.flatMap(L => L.positions.map((p, i) => ({ ...p, id: L.id + '-' + (i + 1), lesson: L, index: i })));
 const POS_BY_ID = Object.fromEntries(ALL_POS.map(p => [p.id, p]));
 const PROB_BY_ID = Object.fromEntries(TACTICS.problems.map(p => [p.id, p]));
 const THEME_BY_ID = Object.fromEntries(TACTICS.themes.map(t => [t.id, t]));
+const LINE_BY_ID = Object.fromEntries(OPENINGS.lines.map(L => [L.id, L]));
+const GROUP_BY_ID = Object.fromEntries(OPENINGS.groups.map(G => [G.id, G]));
+// ogni linea anche in uci (serve al Coach per riconoscere il repertorio in partita)
+for (const L of OPENINGS.lines) { const g = new Chess(); L.ucis = L.moves.map(m => uciOf(g.move(m))); }
 const ALL_QUIZ = PRINCIPLES.flatMap(P => P.quiz.map((q, i) => ({ ...q, id: P.id + '-' + (i + 1), pr: P })));
 export function quizFen(q) { if (q.fen) return q.fen; const c = new Chess(); for (const m of q.moves.split(' ')) c.move(m); return c.fen(); }
 
@@ -44,10 +161,13 @@ export async function mount(root, api) {
   if (!document.querySelector('link[data-c="chess"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../css/chess.css', import.meta.url).href; l.dataset.c = 'chess'; document.head.append(l); }
   const { el, store } = api;
   root.classList.add('chess');
+  // nomi delle case su tutte le scacchiere (interruttore che resta salvato)
+  const names = { get on() { return !!store.get('chess:names', false); }, set(v) { store.set('chess:names', !!v); root.classList.toggle('show-names', !!v); } };
+  root.classList.toggle('show-names', names.on);
 
   // ---------------- salvataggi
   const S = {
-    get done() { return store.get('chess:done', { e: {}, t: {}, q: {} }); },
+    get done() { const d = store.get('chess:done', null) || {}; for (const k of ['e', 't', 'q', 'o']) d[k] = d[k] || {}; return d; },
     mark(kind, id, val = true) { const d = this.done; d[kind][id] = val; store.set('chess:done', d); progress(); markToday(kind, id); },
     failed() { return store.get('chess:failed', {}); },
     fail(id) { const f = this.failed(); f[id] = (f[id] || 0) + 1; store.set('chess:failed', f); },
@@ -56,8 +176,9 @@ export async function mount(root, api) {
   function lessonDone(L) { const d = S.done.e; return L.positions.every((p, i) => d[L.id + '-' + (i + 1)]); }
   function progress() {
     const d = S.done;
-    const done = ENDINGS.filter(lessonDone).length + Object.keys(d.t).filter(k => PROB_BY_ID[k]).length + Object.keys(d.q).filter(k => ALL_QUIZ.some(q => q.id === k)).length;
-    const total = ENDINGS.length + TACTICS.problems.length + ALL_QUIZ.length;
+    const done = ENDINGS.filter(lessonDone).length + Object.keys(d.t).filter(k => PROB_BY_ID[k]).length + Object.keys(d.q).filter(k => ALL_QUIZ.some(q => q.id === k)).length
+      + OPENINGS.lines.filter(L => (d.o[L.id] || {}).ok > 0).length;
+    const total = ENDINGS.length + TACTICS.problems.length + ALL_QUIZ.length + OPENINGS.lines.length;
     store.set('progress:chess', { done, total });
     return { done, total };
   }
@@ -67,7 +188,10 @@ export async function mount(root, api) {
   function todayPlan() {
     const d = today();
     let t = store.get('chess:today', null);
-    if (t && t.date === d) return t;
+    if (t && t.date === d) {
+      if (!t.items.some(i => i.k === 'o')) { t.items.splice(1, 0, { k: 'o', id: nextOpening() }); store.set('chess:today', t); } // piani salvati prima delle aperture
+      return t;
+    }
     const done = S.done, failed = S.failed();
     const ending = (ALL_POS.find(p => !done.e[p.id]) || ALL_POS[Math.floor(Math.random() * ALL_POS.length)]).id;
     const probs = [];
@@ -81,9 +205,17 @@ export async function mount(root, api) {
       if (!added) break;
     }
     while (probs.length < 5) { const p = TACTICS.problems[Math.floor(Math.random() * TACTICS.problems.length)].id; if (!probs.includes(p)) probs.push(p); }
-    t = { date: d, items: [{ k: 'e', id: ending }, ...probs.map(id => ({ k: 't', id })), { k: 'g', id: 'game' }], done: {} };
+    t = { date: d, items: [{ k: 'e', id: ending }, { k: 'o', id: nextOpening() }, ...probs.map(id => ({ k: 't', id })), { k: 'g', id: 'game' }], done: {} };
     store.set('chess:today', t);
     return t;
+  }
+  // prossima apertura da ripassare: prima quelle non ancora sicure (Nero contro il resto, poi Siciliana, poi Bianco), poi la più vecchia
+  function nextOpening() {
+    const o = S.done.o; const order = ['nero-altro', 'nero-e4', 'bianco'];
+    const lines = order.flatMap(gid => OPENINGS.lines.filter(L => L.group === gid));
+    const todo = lines.find(L => !((o[L.id] || {}).ok >= 2));
+    if (todo) return todo.id;
+    return lines.slice().sort((a, b) => String((o[a.id] || {}).date).localeCompare(String((o[b.id] || {}).date)))[0].id;
   }
   function markToday(kind, id) {
     const t = store.get('chess:today', null); if (!t || t.date !== today()) return;
@@ -95,18 +227,23 @@ export async function mount(root, api) {
     if (it.k === 'e') { const p = POS_BY_ID[it.id]; return go(lessonView, p.lesson, p.index, ctx); }
     if (it.k === 't') return go(problemView, PROB_BY_ID[it.id], ctx);
     if (it.k === 'g') return go(playView, ctx);
+    if (it.k === 'o') { const L = LINE_BY_ID[it.id]; if (!L) return go(openingsView); return go(lineView, L, (S.done.o[L.id] || {}).seen ? 'drill' : 'watch', ctx); }
   }
 
   // ---------------- navigazione a pila
   const stack = [];
   let cleanup = [];
-  function leave() { for (const f of cleanup.splice(0)) { try { f(); } catch (e) {} } api.closeSheet && api.closeSheet(); }
+  let sheetClose = null;     // cosa fare se il popup si chiude col tasto Indietro
+  function leave() { for (const f of cleanup.splice(0)) { try { f(); } catch (e) {} } api.closeSheet && api.closeSheet(); document.body.classList.remove('coach-open'); }
   function show() {
     leave();
     root.replaceChildren();
     const [fn, args] = stack[stack.length - 1];
     fn(...args);
-    api.onBack(() => { if (stack.length > 1) { stack.pop(); show(); return true; } leave(); return false; });
+    api.onBack(() => {
+      if (document.querySelector('.sheet')) { const f = sheetClose; sheetClose = null; api.closeSheet(); document.body.classList.remove('coach-open'); if (f) f(); return true; } // prima chiude il popup
+      if (stack.length > 1) { stack.pop(); show(); return true; } leave(); return false;
+    });
     api.scrollTop();
   }
   function go(fn, ...args) { stack.push([fn, args]); show(); }
@@ -122,6 +259,24 @@ export async function mount(root, api) {
     const dot = h('span', { class: 'turn' }); const txt = h('span', {});
     const box = h('div', { class: 'status', 'aria-live': 'polite' }, dot, txt);
     return { box, set(game, text) { dot.className = 'turn ' + game.turn(); txt.textContent = text; } };
+  }
+  // interruttore acceso/spento
+  function toggle(label, on, onchange) {
+    const b = h('button', { type: 'button', class: 'tg', 'aria-pressed': String(!!on) }, h('i', { 'aria-hidden': 'true' }), label);
+    b.onclick = () => { const v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(v)); onchange(v); };
+    return b;
+  }
+  const namesToggle = () => toggle('Nomi delle case', names.on, v => names.set(v));
+  // popup dal basso (stile dell'aiuto): onClose = cosa fare se si chiude toccando fuori o con "Indietro"
+  function popup(label, kids, onClose) {
+    api.closeSheet();
+    const close = () => { sheetClose = null; api.closeSheet(); document.body.classList.remove('coach-open'); };
+    document.body.classList.add('coach-open');   // spazio in fondo: la scacchiera può salire sopra il popup
+    const sheet = h('div', { class: 'sheet coach-sheet chess', role: 'dialog', 'aria-label': label }, ...kids);
+    const bg = h('div', { class: 'sheet-bg coach-bg', onclick: () => { close(); if (onClose) onClose(); } });
+    document.body.append(bg, sheet);
+    sheetClose = onClose || null;
+    return close;
   }
   function feedback() { const f = h('div', { class: 'feedback', hidden: '' }); return f; }
   function say(f, kind, title, ...rest) {
@@ -144,6 +299,7 @@ export async function mount(root, api) {
       let label;
       if (it.k === 'e') { const p = POS_BY_ID[it.id]; label = 'Finale: ' + p.lesson.title + ' (' + (p.index + 1) + ')'; }
       else if (it.k === 't') { const p = PROB_BY_ID[it.id]; label = 'Tattica: ' + THEME_BY_ID[p.theme].title; }
+      else if (it.k === 'o') { const L = LINE_BY_ID[it.id]; label = 'Apertura: ' + (L ? L.title : '?'); }
       else label = 'Una partita contro il computer';
       const b = h('button', { type: 'button', class: 'ghost sm', style: 'border:0;padding:0 4px;min-height:36px;text-align:left', onclick: () => openItem(it, { today: true }) }, (ok ? '✓ ' : '') + label);
       todayList.append(h('li', { class: ok ? 'ok' : '' }, b));
@@ -155,6 +311,7 @@ export async function mount(root, api) {
       todayList,
       nx ? btn(nDone ? 'Continua' : 'Inizia', () => openItem(nx, { today: true }), 'btn accent block') : h('p', { class: 'msg ok' }, 'Fatto per oggi. Bravo.'));
 
+    const nO = OPENINGS.lines.filter(L => (d.o[L.id] || {}).ok > 0).length;
     const nE = ENDINGS.filter(lessonDone).length, nT = Object.keys(d.t).filter(k => PROB_BY_ID[k]).length, nQ = Object.keys(d.q).length;
     const game = store.get('chess:game', null);
     const sec = (glyph, title, sub, stat, fn) => h('button', { class: 'sec', type: 'button', onclick: fn },
@@ -163,13 +320,16 @@ export async function mount(root, api) {
       h('p', { class: 'kicker' }, 'SCACCHI · ' + pr.done + '/' + pr.total),
       todayCard,
       h('div', { class: 'stack', style: 'margin-top:14px' },
+        sec('bK', 'Le caselle', 'Come si leggono case e mosse', '', () => go(notationView)),
+        sec('wB', 'Aperture', OPENINGS.lines.length + ' linee spiegate mossa per mossa', nO + '/' + OPENINGS.lines.length, () => go(openingsView)),
         sec('wK', 'Finali', '', nE + '/' + ENDINGS.length, () => go(endingsView)),
         sec('wN', 'Tattica per temi', TACTICS.themes.length + ' temi, ' + TACTICS.problems.length + ' problemi', nT + '/' + TACTICS.problems.length, () => go(themesView)),
         sec('wQ', 'Gioca contro il computer', game && !game.result ? 'Partita in corso: riprendila' : '', '', () => go(playView, {})),
         sec('wP', 'Principi', '', nQ + '/' + ALL_QUIZ.length, () => go(principlesView))),
       h('div', { class: 'row', style: 'margin-top:14px' },
         btn('I miei errori (' + store.get('chess:errors', []).length + ')', () => go(errorsView)),
-        btn('Info', () => go(infoView))));
+        btn('Info', () => go(infoView))),
+      h('div', { class: 'toggles', style: 'margin-top:12px' }, namesToggle()));
   }
   function glyphBox(key) {
     const s = h('span', { class: 'g' });
@@ -497,6 +657,7 @@ export async function mount(root, api) {
     let game = new Chess(g.start);
     for (const u of g.moves) uciMove(game, u);
     let last = null, thinking = false, job = null, tick = null, turnStart = Date.now();
+    let coachOn = !!store.get('chess:coach', false), pre = null, alive = true, paused = false;
     if (g.moves.length) { const t = new Chess(g.start); let m; for (const u of g.moves) m = uciMove(t, u); last = [m.from, m.to]; }
     const stat = statusLine(); const fb = feedback();
     const board = new Board(h('div', {}), { orientation: me, onMove: m => userMove(m) });
@@ -504,9 +665,15 @@ export async function mount(root, api) {
     const clockBox = g.clock ? h('div', { class: 'clock' }, h('span', {}), h('span', {})) : null;
     const tools = h('div', { class: 'tools' }, btn('Annulla', () => undo()), btn('Suggerisci', () => hint()), btn('Gira', () => board.toggleFlip()), btn('Abbandona', () => resignAsk()));
     const dlg = h('div', {});
-    root.append(h('p', { class: 'kicker' }, (ctx.today ? 'ALLENAMENTO DI OGGI · ' : '') + 'PARTITA · TU ' + (me === 'w' ? 'BIANCO' : 'NERO') + ' · COMPUTER ' + g.elo), clockBox, stat.box, board.el, tools, dlg, movesBox, fb,
+    const coachHint = h('p', { class: 'small muted', style: 'margin:4px 0 0' });
+    const paintCoachHint = () => { coachHint.textContent = coachOn ? 'Coach acceso: se sbagli, il computer si ferma e ti spiega cosa è successo.' : 'Coach spento: giochi senza interruzioni.'; };
+    paintCoachHint();
+    const toggles = h('div', { class: 'toggles' },
+      toggle('Coach', coachOn, v => { coachOn = v; store.set('chess:coach', v); paintCoachHint(); if (v) analysePre(); }),
+      namesToggle());
+    root.append(h('p', { class: 'kicker' }, (ctx.today ? 'ALLENAMENTO DI OGGI · ' : '') + 'PARTITA · TU ' + (me === 'w' ? 'BIANCO' : 'NERO') + ' · COMPUTER ' + g.elo), toggles, coachHint, clockBox || '', stat.box, board.el, tools, dlg, movesBox, fb,
       h('div', { class: 'row' }, btn('Nuova partita', () => { if (!g.result && g.moves.length > 1) return newAsk(); store.del('chess:game'); replace(playView, ctx); })));
-    onLeave(() => { if (job && job.cancel) job.cancel(); clearInterval(tick); save(); });
+    onLeave(() => { alive = false; if (job && job.cancel) job.cancel(); clearInterval(tick); save(); });
     function save() { if (!g.result) store.set('chess:game', g); }
     function paintMoves() {
       movesBox.replaceChildren();
@@ -522,7 +689,7 @@ export async function mount(root, api) {
     function fmtT(ms) { ms = Math.max(0, ms); const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
     function paintClock() {
       if (!clockBox) return;
-      const run = g.result ? 0 : Date.now() - turnStart; const tw = g.clock.w - (game.turn() === 'w' ? run : 0), tb = g.clock.b - (game.turn() === 'b' ? run : 0);
+      const run = g.result || paused ? 0 : Date.now() - turnStart; const tw = g.clock.w - (game.turn() === 'w' ? run : 0), tb = g.clock.b - (game.turn() === 'b' ? run : 0);
       const [top, bot] = clockBox.children;
       const meT = me === 'w' ? tw : tb, enT = me === 'w' ? tb : tw;
       top.textContent = 'Computer ' + fmtT(enT); bot.textContent = 'Tu ' + fmtT(meT);
@@ -552,10 +719,85 @@ export async function mount(root, api) {
     }
     async function userMove(m) {
       if (thinking || g.result || game.turn() !== me) return;
+      const before = game.fen(), clockSnap = g.clock ? Object.assign({}, g.clock) : null, movesBefore = g.moves.slice();
       let mv; try { mv = game.move(m); } catch (e) { return paint(); }
-      spend(me); g.moves.push(uciOf(mv)); last = [mv.from, mv.to]; board.setArrows([]); fb.hidden = true; save();
+      spend(me); g.moves.push(uciOf(mv)); last = [mv.from, mv.to]; board.setArrows([]); board.setMarks({}); fb.hidden = true; save();
       if (checkEnd()) return;
+      if (coachOn) {
+        thinking = true; paused = true; paint('Il coach guarda la tua mossa…');
+        const issue = await coachCheck(before, mv);
+        if (!alive || g.result) return;
+        if (issue) return coachPopup(issue, clockSnap);
+        paused = false; turnStart = Date.now(); thinking = false;
+        bookNote(movesBefore, before, uciOf(mv));
+      }
       engineMove();
+    }
+    // ---------------- Coach
+    function analysePre() {
+      if (!coachOn || g.result || game.turn() !== me) return;
+      const fen = game.fen(); if (pre && pre.fen === fen) return;
+      pre = { fen, p: engineTry(fen, { movetime: 700, depth: 18, options: FULL }) };
+    }
+    async function coachCheck(before, mv) {
+      const opts = { movetime: 700, depth: 18, options: FULL };
+      const preRes = await withTimeout(pre && pre.fen === before ? pre.p : engineTry(before, opts), 6000);
+      if (!alive || !preRes || !preRes.lines[0] || !preRes.bestmove || preRes.bestmove === uciOf(mv)) return null;
+      const after = game.fen();
+      const post = await withTimeout(engineTry(after, opts), 6000);
+      if (!alive || !post || !post.lines[0] || !post.bestmove) return null;
+      const vb = pov(preRes.lines[0].score, me, 1000), va = pov(post.lines[0].score, me, 1000);
+      const loss = vb - va;
+      if (loss < 120) return null;                 // le imprecisioni non interrompono la partita
+      if (vb >= 500 && va >= 300) return null;     // vincevi e vinci ancora
+      if (vb <= -500) return null;                 // era già persa
+      return { before, after, mv, preRes, post, vb, va, loss };
+    }
+    function coachPopup(x, clockSnap) {
+      const ex = coachExplain(x, me);
+      board.setMarks({ [x.mv.from]: 'bad', [x.mv.to]: 'bad' });
+      if (ex.reply) board.setArrows([{ from: ex.reply.from, to: ex.reply.to, cls: 'bad' }]);
+      paint('Il coach ha fermato la partita.');
+      const P = t => h('p', { class: 'small', style: 'margin:4px 0 0' }, t);
+      let closePop = null;
+      const resume = () => { board.setMarks({}); board.setArrows([]); paused = false; turnStart = Date.now(); thinking = false; engineMove(); };
+      const retry = () => {
+        if (closePop) closePop();
+        g.moves.pop(); if (clockSnap) g.clock = clockSnap;
+        game = new Chess(g.start); last = null; for (const u of g.moves) { const m = uciMove(game, u); last = [m.from, m.to]; }
+        paused = false; turnStart = Date.now(); thinking = false; save();
+        board.setMarks({});
+        board.setArrows(ex.best ? [{ from: ex.best.from, to: ex.best.to, cls: 'alt' }] : []);
+        paint('Riprova. Freccia verde: la mossa migliore (puoi anche cercarne un\'altra).');
+      };
+      const saveErr = e => {
+        const errs = store.get('chess:errors', []);
+        if (!errs.some(y => y.fen === x.before)) {
+          errs.unshift({ id: g.id + '-c' + g.moves.length, fen: x.before, played: uciOf(x.mv), best: x.preRes.bestmove, pv: (x.preRes.lines[0].pv || []).slice(0, 6), loss: x.loss, date: g.date, game: g.id, ply: g.moves.length - 1, solved: 0 });
+          store.set('chess:errors', errs.slice(0, 200));
+        }
+        e.currentTarget.replaceWith(h('span', { class: 'small muted' }, 'Salvato in "I miei errori".'));
+      };
+      const ctxText = 'Corso di scacchi, partita contro il computer. Gioco col ' + (me === 'w' ? 'Bianco' : 'Nero') + '. Posizione prima della mia mossa (FEN): ' + x.before + '. Ho giocato ' + x.mv.san + ' e il motore la considera un errore: risponde ' + (ex.reply ? ex.reply.san : x.post.bestmove) + ', la mossa migliore era ' + (ex.best ? ex.best.san : x.preRes.bestmove) + '. Spiegami con parole semplici (casa per casa, non solo notazione) cosa non ho visto e come accorgermene la prossima volta.';
+      closePop = popup('Il coach', [
+        h('h3', { style: 'margin:0' }, h('span', { class: 'tag ' + (x.loss >= 300 ? 'q3' : 'q2'), style: 'margin:0 6px 0 0;vertical-align:2px' }, x.loss >= 300 ? '??' : '?'), ex.title),
+        h('p', { class: 'kicker', style: 'margin:12px 0 0' }, 'COSA È SUCCESSO'), ...ex.what.map(P),
+        h('p', { class: 'kicker', style: 'margin:12px 0 0' }, 'COSA ERA MEGLIO'), P(ex.better),
+        h('p', { class: 'small muted', style: 'margin:8px 0 0' }, ex.evalText + ' Sulla scacchiera: in rosso la tua mossa e la risposta dell\'avversario.'),
+        h('div', { class: 'row', style: 'margin-top:12px' }, btn('Riprova la mossa', retry, 'btn accent'), btn('Continua così', () => { closePop(); resume(); }, 'btn')),
+        h('div', { class: 'row', style: 'margin-top:8px' }, btn('Salva in "I miei errori"', saveErr, 'ghost sm'),
+          api.online() ? h('a', { class: 'ghost sm', href: api.claudeUrl(ctxText), target: '_blank', rel: 'noopener' }, 'Chiedi a Claude') : null),
+      ], resume);
+      // porta la scacchiera in alto: il popup copre solo la parte bassa dello schermo
+      try { const r = board.el.getBoundingClientRect(); scrollBy({ top: r.top - 64, behavior: 'smooth' }); } catch (e) {}
+    }
+    // mossa fuori dal repertorio (solo nota, non ferma la partita)
+    function bookNote(movesBefore, fen, uci) {
+      const n = movesBefore.length; if (n > 24 || g.start !== START_FEN) return;
+      const ls = OPENINGS.lines.filter(L => L.color === me && L.ucis.length > n && movesBefore.every((u, i) => L.ucis[i] === u));
+      if (!ls.length || ls.some(L => L.ucis[n] === uci)) return;
+      const L = ls[0];
+      say(fb, '', 'Fuori dal tuo repertorio', 'Nella linea «' + L.title + '» qui si gioca ' + labelAt(fen, L.ucis[n]) + ': ' + L.notes[n].charAt(0).toLowerCase() + L.notes[n].slice(1), 'Non è per forza un errore: il coach ti ferma solo quando perdi davvero qualcosa.');
     }
     async function engineMove() {
       thinking = true; paint();
@@ -566,7 +808,7 @@ export async function mount(root, api) {
         await wait(Math.max(0, T.delay - mt));
         if (g.result || !r.bestmove) { thinking = false; return paint(); }
         const m = uciMove(game, r.bestmove); spend(eng); g.moves.push(uciOf(m)); last = [m.from, m.to]; thinking = false; save();
-        if (!checkEnd()) paint();
+        if (!checkEnd()) { paint(); analysePre(); }
       } catch (e) {
         thinking = false; job = null;
         if (e && e.cancelled) return;
@@ -575,14 +817,14 @@ export async function mount(root, api) {
       }
     }
     function undo() {
-      if (g.result) return;
+      if (g.result || paused) return;
       if (thinking && job) { job.cancel(); thinking = false; }
       // togli la risposta del computer e la tua mossa
       const n = game.turn() === me ? 2 : 1;
       for (let i = 0; i < n && g.moves.length; i++) g.moves.pop();
       game = new Chess(g.start); last = null; for (const u of g.moves) { const m = uciMove(game, u); last = [m.from, m.to]; }
-      board.setArrows([]); save(); paint();
-      if (game.turn() !== me) engineMove();
+      board.setArrows([]); board.setMarks({}); save(); paint();
+      if (game.turn() !== me) engineMove(); else analysePre();
     }
     async function hint() {
       if (g.result || game.turn() !== me) return;
@@ -598,7 +840,7 @@ export async function mount(root, api) {
     function resignAsk() { if (!g.result) confirmBox('Abbandoni la partita?', () => end(me === 'w' ? '0-1' : '1-0', 'Hai abbandonato.'), 'Sì, abbandono'); }
     function newAsk() { confirmBox('La partita in corso andrà persa (conta come abbandono). Nuova partita?', () => { end(me === 'w' ? '0-1' : '1-0', 'Hai abbandonato.'); store.del('chess:game'); replace(playView, ctx); }, 'Sì, nuova'); }
     paint();
-    if (!g.result && game.turn() !== me && !checkEnd()) engineMove();
+    if (!g.result && game.turn() !== me && !checkEnd()) engineMove(); else analysePre();
   }
 
   // ---------------------------------------------------------------- analisi
@@ -824,12 +1066,266 @@ export async function mount(root, api) {
     }
   }
 
+  // ================================================================ LE CASELLE (notazione)
+  function notationView() {
+    api.setTitle('Le caselle'); api.section && api.section('caselle');
+    const rec = store.get('chess:notation', {});
+    const demo = new Board(h('div', {}), { orientation: 'w' });
+    demo.set({ game: new Chess(), movable: null });
+    demo.setMarks({ e4: 'hint' });
+    const demoBox = h('div', { class: 'show-names' }, demo.el);
+    const recTxt = r => r ? 'Record: ' + r.score + '/10 in ' + r.time + ' s' : 'Non ancora giocato';
+    const game = (title, sub, r, fn) => h('button', { class: 'item', type: 'button', onclick: fn },
+      h('span', { class: 'n' }, '▶'), h('span', {}, h('span', { class: 't' }, title), h('span', { class: 'd' }, sub)), h('span', { class: 's' }, r ? r.score + '/10' : ''));
+    root.append(h('p', { class: 'kicker' }, 'LE CASELLE'), h('h2', {}, 'Come si chiamano le case'),
+      html('div', 'theory card', `<p>Ogni casa ha un nome: <b>una lettera e un numero</b>.</p>
+<ul><li>Le <b>colonne</b> (in verticale) vanno da <b>a</b> a <b>h</b>, da sinistra a destra guardando dal lato del Bianco.</li>
+<li>Le <b>traverse</b> (in orizzontale) vanno da <b>1</b> a <b>8</b>: la 1 è quella del Bianco, la 8 quella del Nero.</li>
+<li>Quindi <b>e4</b> è la colonna e, traversa 4: la casa evidenziata qui sotto.</li></ul>
+<p>Quando giochi col <b>Nero</b> la scacchiera è girata: la colonna <b>a</b> è a destra e la traversa <b>1</b> è in alto. Il nome della casa non cambia.</p>`),
+      h('div', { style: 'margin:12px 0' }, demoBox),
+      html('div', 'theory card', `<p><b>Come si scrive una mossa:</b> lettera del pezzo + casa d'arrivo.</p>
+<ul><li><b>R</b> re · <b>D</b> donna · <b>T</b> torre · <b>A</b> alfiere · <b>C</b> cavallo. Il pedone non ha lettera: <b>e4</b> = pedone in e4.</li>
+<li><b>Cf3</b> = cavallo in f3. <b>Ab5</b> = alfiere in b5.</li>
+<li><b>x</b> = prende: <b>Axc6</b> = l'alfiere prende in c6. Per il pedone si scrive la colonna da cui parte: <b>exd5</b> = il pedone della colonna e prende in d5.</li>
+<li><b>+</b> scacco · <b>#</b> scacco matto · <b>O-O</b> arrocco corto · <b>O-O-O</b> arrocco lungo · <b>e8=D</b> il pedone diventa donna.</li>
+<li>Se due pezzi uguali possono andare nella stessa casa, si aggiunge da dove parte: <b>Cbd2</b> = il cavallo della colonna b va in d2.</li>
+<li><b>1. e4 e5</b> = prima mossa del Bianco e prima del Nero. <b>3… Ac5</b>: i tre puntini vogliono dire che è una mossa del Nero.</li></ul>
+<p>Su lichess e chess.com trovi le lettere inglesi: <b>K</b> re, <b>Q</b> donna, <b>R</b> torre, <b>B</b> alfiere, <b>N</b> cavallo.</p>`),
+      h('h3', { style: 'margin-top:16px' }, 'Esercizi'),
+      h('ul', { class: 'list' },
+        h('li', {}, game('Trova la casa', 'Con le lettere e i numeri sul bordo', rec.find1, () => go(findSquareView, 1))),
+        h('li', {}, game('Trova la casa, senza aiuti', 'Senza lettere e numeri sul bordo', rec.find2, () => go(findSquareView, 2))),
+        h('li', {}, game('Leggi la mossa', 'Ti scrivo la mossa, tu la giochi', rec.read, () => go(readMoveView)))),
+      h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Puoi far comparire il nome su ogni casa di tutte le scacchiere del corso:'),
+      h('div', { class: 'toggles' }, namesToggle()));
+  }
+  function saveRecord(key, score, time) {
+    const rec = store.get('chess:notation', {}); const old = rec[key];
+    const better = !old || score > old.score || (score === old.score && time < old.time);
+    if (better) { rec[key] = { score, time, date: today() }; store.set('chess:notation', rec); }
+    return better;
+  }
+  function roundsEnd(box, key, score, t0, again) {
+    const time = Math.round((Date.now() - t0) / 1000);
+    const rec = saveRecord(key, score, time);
+    box.replaceChildren(h('div', { class: 'feedback ' + (score >= 8 ? 'ok' : '') },
+      h('b', { class: score >= 8 ? 'ok' : '' }, score + '/10 in ' + time + ' secondi' + (rec ? ' · nuovo record' : '')),
+      h('p', { class: 'small', style: 'margin:6px 0 0' }, score === 10 ? 'Perfetto.' : score >= 8 ? 'Bene. Rifallo finché è automatico.' : 'Rifallo: dopo qualche giro diventa naturale.'),
+      h('div', { class: 'row', style: 'margin-top:8px' }, btn('Ancora', again, 'btn accent'), btn('Torna alle caselle', () => { stack.pop(); show(); }))));
+  }
+  function findSquareView(level) {
+    api.setTitle('Trova la casa'); api.section && api.section('caselle');
+    const FILES = 'abcdefgh';
+    let round = 0, score = 0, target = null, lock = false; const t0 = Date.now();
+    const ask = h('p', { class: 'target' });
+    const info = h('p', { class: 'small muted' });
+    const end = h('div', {});
+    const board = new Board(h('div', {}), { orientation: 'w', coords: level === 1, onTap: sq => tapped(sq) });
+    board.el.classList.add('no-names');
+    board.set({ game: null, movable: null });
+    root.append(h('p', { class: 'kicker' }, 'TROVA LA CASA · ' + (level === 1 ? 'CON AIUTI' : 'SENZA AIUTI')), ask, info, board.el, end);
+    function next() {
+      if (round >= 10) { ask.textContent = 'Fatto.'; info.textContent = ''; return roundsEnd(end, 'find' + level, score, t0, () => replace(findSquareView, level)); }
+      round++;
+      const black = round > 5; // le ultime 5 dal lato del Nero
+      if ((board.flip) !== black) board.setFlip(black);
+      let sq; do { sq = FILES[Math.floor(Math.random() * 8)] + (1 + Math.floor(Math.random() * 8)); } while (sq === target);
+      target = sq; lock = false; board.setMarks({});
+      ask.replaceChildren('Tocca la casa ', h('b', {}, sq));
+      info.textContent = 'Domanda ' + round + '/10 · ' + (black ? 'scacchiera dal lato del Nero (girata)' : 'scacchiera dal lato del Bianco') + ' · giuste ' + score;
+    }
+    function tapped(sq) {
+      if (lock || !target) return;
+      lock = true;
+      if (sq === target) { score++; board.setMarks({ [sq]: 'good' }); setTimeout(next, 350); }
+      else { board.setMarks({ [sq]: 'bad', [target]: 'good' }); ask.replaceChildren('No: hai toccato ' + sq + '. ', h('b', {}, target), ' è quella verde.'); setTimeout(next, 1400); }
+    }
+    next();
+  }
+  function randomPosition() {
+    for (;;) {
+      const g = new Chess(); const n = 4 + Math.floor(Math.random() * 14);
+      for (let i = 0; i < n && !g.isGameOver(); i++) {
+        const ms = g.moves({ verbose: true });
+        // un po' di logica: preferisci sviluppo e catture, così le posizioni sembrano vere
+        const good = ms.filter(m => m.captured || (m.piece !== 'k' && m.piece !== 'r' && m.piece !== 'q'));
+        const pool = good.length && Math.random() < .85 ? good : ms;
+        g.move(pool[Math.floor(Math.random() * pool.length)]);
+      }
+      if (!g.isGameOver()) return g;
+    }
+  }
+  function readMoveView() {
+    api.setTitle('Leggi la mossa'); api.section && api.section('caselle');
+    let round = 0, score = 0, game = null, want = null, lock = false; const t0 = Date.now();
+    const ask = h('p', { class: 'target mono' });
+    const info = h('p', { class: 'small muted' });
+    const fb = feedback(); const end = h('div', {});
+    const board = new Board(h('div', {}), { orientation: 'w', onMove: m => moved(m) });
+    root.append(h('p', { class: 'kicker' }, 'LEGGI LA MOSSA'), ask, info, board.el, fb, end);
+    function next() {
+      if (round >= 10) { ask.textContent = 'Fatto.'; info.textContent = ''; board.set({ movable: null }); return roundsEnd(end, 'read', score, t0, () => replace(readMoveView)); }
+      round++; lock = false;
+      game = randomPosition();
+      const ms = game.moves({ verbose: true });
+      const pieces = ms.filter(m => m.piece !== 'p');
+      const pool = pieces.length && Math.random() < .75 ? pieces : ms;
+      want = pool[Math.floor(Math.random() * pool.length)];
+      board.setFlip(game.turn() === 'b'); board.setArrows([]); board.setMarks({});
+      board.set({ game, movable: game.turn(), last: null });
+      ask.replaceChildren('Gioca: ', h('b', {}, itSan(want.san)));
+      info.textContent = 'Mossa ' + round + '/10 · muove ' + sideName(game.turn()).slice(3) + ' · giuste ' + score;
+    }
+    function moved(m) {
+      if (lock) return;
+      const before = game.fen();
+      let mv; try { mv = game.move(m); } catch (e) { return; }
+      lock = true; board.set({ game, movable: null, last: [mv.from, mv.to] });
+      if (uciOf(mv) === uciOf(want)) { score++; say(fb, 'ok', 'Giusto.', moveLabel(mv)); setTimeout(next, 900); }
+      else {
+        game = new Chess(before); board.set({ game, movable: null, last: null });
+        board.setArrows([{ from: want.from, to: want.to, cls: 'alt' }]);
+        say(fb, 'no', 'No: hai giocato ' + itSan(mv.san) + '.', itSan(want.san) + ' vuol dire: ' + moveWords(want) + ' (freccia verde).',
+          h('div', { class: 'row', style: 'margin-top:8px' }, btn('Avanti', () => { fb.hidden = true; next(); }, 'btn accent')));
+      }
+    }
+    next();
+  }
+
+  // ================================================================ APERTURE
+  function lineState(L) { return S.done.o[L.id] || {}; }
+  function lineBadge(L) { const st = lineState(L); return st.ok >= 2 ? '✓✓' : st.ok === 1 ? '✓' : st.seen ? 'vista' : ''; }
+  function openingsView() {
+    api.setTitle('Aperture'); api.section && api.section('aperture');
+    root.append(h('p', { class: 'kicker' }, 'APERTURE'), h('h2', {}, 'Il tuo repertorio'),
+      pill('Come si usa', `<p>Ogni linea ha due modi:</p><ul><li><b>Guarda</b>: la scorri mossa per mossa. Ogni mossa è scritta a parole e spiegata, anche quelle dell'avversario, con una freccia sulla scacchiera.</li><li><b>Allenati</b>: il computer gioca le mosse dell'avversario e tu devi giocare le tue a memoria. Se sbagli ti mostro la mossa giusta e perché.</li></ul><p>Una linea è sicura (✓✓) quando l'hai fatta due volte senza errori. Più importante delle mosse è il <b>piano</b> alla fine: è quello che ti dice cosa fare quando l'avversario esce dalla teoria.</p>`, !OPENINGS.lines.some(L => lineState(L).seen)),
+      btn('Ripasso: la linea che ti serve di più', () => { const L = LINE_BY_ID[nextOpening()]; go(lineView, L, lineState(L).seen ? 'drill' : 'watch', {}); }, 'btn accent block'));
+    for (const G of OPENINGS.groups) {
+      const ls = OPENINGS.lines.filter(L => L.group === G.id);
+      const ul = h('ul', { class: 'list' });
+      ls.forEach((L, i) => ul.append(h('li', {}, h('button', { class: 'item' + (lineState(L).ok >= 2 ? ' done' : ''), type: 'button', onclick: () => go(lineView, L, lineState(L).seen ? 'drill' : 'watch', {}) },
+        h('span', { class: 'n' }, String(i + 1).padStart(2, '0')), h('span', {}, h('span', { class: 't' }, L.title), h('span', { class: 'd' }, L.sub)), h('span', { class: 's' }, lineBadge(L))))));
+      root.append(h('h3', { style: 'margin-top:18px' }, G.title), h('p', { class: 'small muted', style: 'margin:0 0 6px' }, G.sub), pill('L\'idea', G.pill, false), ul);
+    }
+  }
+  function lineView(L, mode, ctx = {}) {
+    api.setTitle(L.title); api.section && api.section('aperture');
+    const G = GROUP_BY_ID[L.group];
+    const tabs = h('div', { class: 'tabs', role: 'tablist' },
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === 'watch'), onclick: () => replace(lineView, L, 'watch', ctx) }, 'Guarda'),
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === 'drill'), onclick: () => replace(lineView, L, 'drill', ctx) }, 'Allenati'));
+    const host = h('div', {});
+    root.append(h('p', { class: 'kicker' }, (ctx.today ? 'ALLENAMENTO DI OGGI · ' : '') + G.title.toUpperCase()), h('h2', {}, L.title), h('p', { class: 'small muted', style: 'margin:-4px 0 8px' }, L.sub + ' · giochi col ' + (L.color === 'w' ? 'Bianco' : 'Nero')), tabs, host);
+    (mode === 'watch' ? lineWatch : lineDrill)(host, L, ctx);
+  }
+  // testo di una mossa della linea: "5. Nero (tu): Cavallo in f6 (Cf6)"
+  function plyHead(L, i, m) { const n = Math.floor(i / 2) + 1; const side = i % 2 ? 'Nero' : 'Bianco'; return n + '. ' + side + ((i % 2 ? 'b' : 'w') === L.color ? ' (tu)' : '') + ': ' + moveLabel(m); }
+  function lineMoves(L) { const g = new Chess(); const fens = [g.fen()]; const ms = L.moves.map(x => { const m = g.move(x); fens.push(g.fen()); return m; }); return { ms, fens }; }
+  function lineWatch(host, L, ctx) {
+    const { ms, fens } = lineMoves(L); const N = ms.length;
+    let cur = 0;
+    const board = new Board(h('div', {}), { orientation: L.color });
+    const info = h('div', { class: 'feedback' });
+    const movesBox = h('div', { class: 'moves' });
+    const nav = h('div', { class: 'tools' }, btn('⏮', () => goTo(0)), btn('◀', () => goTo(cur - 1)), btn('▶', () => goTo(cur + 1)), btn('⏭', () => goTo(N)));
+    ['Inizio', 'Mossa precedente', 'Mossa successiva', 'Fine'].forEach((t, i) => nav.children[i].setAttribute('aria-label', t));
+    const after = h('div', {});
+    host.append(info, board.el, nav, movesBox, after);
+    function goTo(i) {
+      cur = Math.max(0, Math.min(N, i));
+      const m = ms[cur - 1];
+      board.set({ game: new Chess(fens[cur]), movable: null, last: m ? [m.from, m.to] : null });
+      board.setArrows(m ? [{ from: m.from, to: m.to, cls: (cur - 1) % 2 === (L.color === 'w' ? 0 : 1) ? 'alt' : '' }] : []);
+      if (!cur) info.replaceChildren(h('b', {}, 'Posizione iniziale'), h('p', { class: 'small', style: 'margin:6px 0 0' }, 'Tocca ▶ per vedere la prima mossa. Freccia verde: le tue mosse. Freccia blu: quelle dell\'avversario.'));
+      else info.replaceChildren(h('b', {}, plyHead(L, cur - 1, m)), h('p', { class: 'small', style: 'margin:6px 0 0' }, L.notes[cur - 1]));
+      movesBox.replaceChildren();
+      ms.forEach((x, k) => { if (k % 2 === 0) movesBox.append(h('span', { class: 'no1' }, (k / 2 + 1) + '.')); movesBox.append(h('button', { type: 'button', 'aria-current': String(cur === k + 1), onclick: () => goTo(k + 1) }, itSan(x.san))); });
+      after.replaceChildren();
+      if (cur === N) {
+        const st = lineState(L);
+        if (!st.seen) { const d = S.done; d.o[L.id] = Object.assign({}, st, { seen: true }); store.set('chess:done', d); }
+        after.append(html('div', 'theory card plan', L.plan), btn('Ora allenati su questa linea', () => replace(lineView, L, 'drill', ctx), 'btn accent block'));
+      }
+    }
+    goTo(0);
+  }
+  function lineDrill(host, L, ctx) {
+    const { ms } = lineMoves(L); const N = ms.length;
+    const me = L.color;
+    let game = new Chess(), step = 0, errors = 0, busy = false, over = false, last = null, alive = true;
+    const stat = statusLine(); const fb = feedback();
+    const board = new Board(h('div', {}), { orientation: me, onMove: m => onMove(m) });
+    const tools = h('div', { class: 'tools tools3' }, btn('Aiuto', () => helpLine()), btn('Ricomincia', () => restart()), btn('Gira', () => board.toggleFlip()));
+    host.append(h('p', { class: 'goal' }, h('b', {}, 'Obiettivo'), 'Gioca le tue mosse della linea a memoria. L\'avversario risponde da solo.'), stat.box, board.el, tools, fb);
+    onLeave(() => { alive = false; });
+    function paint(t) { board.set({ game, movable: busy || over || game.turn() !== me ? null : me, last }); stat.set(game, t || (over ? 'Linea finita.' : game.turn() === me ? 'Tocca a te: mossa ' + (Math.floor(step / 2) + 1) + '.' : 'L\'avversario muove…')); }
+    async function opp() {
+      if (step >= N) return finish();
+      busy = true; paint();
+      await wait(T.delay + 150);
+      if (!alive || over) return;
+      const m = game.move(L.moves[step]); last = [m.from, m.to];
+      board.setArrows([{ from: m.from, to: m.to }]);
+      say(fb, '', plyHead(L, step, m), L.notes[step]);
+      step++; busy = false;
+      if (step >= N) return finish();
+      paint();
+    }
+    function onMove(m) {
+      if (busy || over || game.turn() !== me) return;
+      const before = game.fen();
+      let mv; try { mv = game.move(m); } catch (e) { return paint(); }
+      const exp = ms[step];
+      if (mv.san === exp.san) {
+        last = [mv.from, mv.to]; board.setArrows([]); board.setMarks({});
+        say(fb, 'ok', 'Giusto: ' + moveLabel(mv), L.notes[step]);
+        step++; paint();
+        if (step >= N) return finish();
+        return opp();
+      }
+      errors++;
+      game = new Chess(before);
+      board.setMarks({ [mv.from]: 'bad', [mv.to]: 'bad' });
+      board.setArrows([{ from: exp.from, to: exp.to, cls: 'alt' }]);
+      paint('Non è la mossa della linea.');
+      say(fb, 'no', 'Hai giocato ' + moveLabel(mv) + '.', 'Nella linea qui si gioca ' + moveWords(exp) + ' (' + itSan(exp.san) + ', freccia verde): ' + L.notes[step].charAt(0).toLowerCase() + L.notes[step].slice(1), 'Gioca la mossa della freccia per continuare.');
+    }
+    function finish() {
+      over = true; busy = false; paint();
+      const d = S.done; const st = d.o[L.id] || {};
+      d.o[L.id] = { seen: true, ok: (st.ok || 0) + (errors ? 0 : 1), runs: (st.runs || 0) + 1, date: today() };
+      store.set('chess:done', d); progress(); markToday('o', L.id);
+      const ls = OPENINGS.lines.filter(x => x.group === L.group); const nextL = ls[ls.indexOf(L) + 1];
+      const nx = ctx.today ? nextToday() : null;
+      say(fb, errors ? '' : 'ok', errors ? 'Linea finita con ' + errors + (errors === 1 ? ' errore' : ' errori') + '. Rifalla per fissarla.' : 'Linea finita senza errori' + (d.o[L.id].ok >= 2 ? ': ora è sicura (✓✓).' : '. Ancora una volta e diventa sicura.'),
+        html('div', 'theory plan', L.plan),
+        h('div', { class: 'row', style: 'margin-top:8px' },
+          ctx.today ? (nx ? btn('Avanti (allenamento di oggi)', () => openItem(nx, ctx), 'btn accent') : btn('Allenamento finito', () => { stack.length = 1; show(); }, 'btn accent'))
+            : nextL ? btn('Linea successiva: ' + nextL.title, () => replace(lineView, nextL, lineState(nextL).seen ? 'drill' : 'watch', ctx), 'btn accent') : null,
+          btn('Rifai', () => restart())));
+    }
+    function restart() { game = new Chess(); step = 0; errors = 0; busy = false; over = false; last = null; board.setArrows([]); board.setMarks({}); fb.hidden = true; paint(); if (me === 'b') opp(); }
+    function helpLine() {
+      if (over || step >= N) return;
+      const exp = ms[step];
+      api.help({ title: L.title + ' · mossa ' + (Math.floor(step / 2) + 1),
+        steps: ['Ricordi il piano di questa linea? ' + L.sub + '.', 'Quale pezzo non hai ancora sviluppato, o quale casa centrale ti serve?'],
+        solution: moveLabel(exp), explain: L.notes[step],
+        context: 'Corso di scacchi, aperture. Linea: ' + L.title + ' (gioco col ' + (me === 'w' ? 'Bianco' : 'Nero') + '). Mosse finora: ' + (L.moves.slice(0, step).join(' ') || 'nessuna') + '. Prossima mossa del repertorio: ' + exp.san + '. Spiegami con parole semplici perché si gioca, senza notazione difficile.',
+        onSolution: () => board.setArrows([{ from: exp.from, to: exp.to, cls: 'alt' }]) });
+    }
+    paint();
+    if (me === 'b') opp();
+  }
+
   // ================================================================ INFO
   function infoView() {
     api.setTitle('Info'); api.section && api.section('info');
     root.append(h('p', { class: 'kicker' }, 'INFO'), h('h2', {}, 'Come funziona'),
       html('div', 'theory card', `<p>Tutto gira sul telefono, anche offline: le regole con <b>chess.js</b>, il motore <b>Stockfish 17.1</b> (versione leggera, un solo thread) per rispondere alle tue mosse, verificare i finali e analizzare le partite.</p>
 <p>I problemi di tattica e le posizioni dei finali sono stati composti a mano e verificati uno per uno con Stockfish (profondità 20): la mossa della soluzione è la migliore con un margine netto, le risposte dell'avversario sono le migliori.</p>
+<p>Le <b>aperture</b> sono linee principali di teoria, controllate con Stockfish mossa per mossa: nessuna tua mossa del repertorio perde più di mezzo pedone. Il <b>Coach</b> (nelle partite) usa lo stesso motore: ti ferma quando una mossa costa più di un pedone e ti spiega a parole cosa succede.</p>
 <p>Sul telefono il motore pensa poco (frazioni di secondo): basta per giocare e analizzare, ma nelle posizioni molto complicate può sbagliare la valutazione.</p>`),
       h('h3', { style: 'margin-top:16px' }, 'Crediti e licenze'),
       html('div', 'theory credits', `<ul>
